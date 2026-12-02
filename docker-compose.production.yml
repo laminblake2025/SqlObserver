@@ -1,0 +1,131 @@
+name: sqlobserver
+x-runtime: &runtime
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  group_add: ["${SQLOBSERVER_SECRETS_GID:?Run deploy/docker/configure.sh and use its compose.env}"]
+  stop_grace_period: 45s
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "5"}
+
+services:
+  postgres:
+    <<: *runtime
+    image: postgres:18.4-bookworm@sha256:7e6103cf85f88f7a0eddb3ec0b1ba8940eba098ed118ade25a729ca9daee5568
+    user: postgres
+    environment:
+      POSTGRES_DB: sqlobserver
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./deploy/docker/start-postgres.sh:/usr/local/bin/start-postgres.sh:ro
+      - ./deploy/docker/init-postgres.sh:/docker-entrypoint-initdb.d/10-logins.sh:ro
+    tmpfs: [/tmp, "/var/run/postgresql:uid=999,gid=999,mode=0775"]
+    entrypoint: [/bin/sh, /usr/local/bin/start-postgres.sh]
+    secrets:
+      - postgres_password
+      - init_logins.sql
+      - postgres.key
+      - postgres.crt
+    healthcheck:
+      test: [CMD, pg_isready, -h, localhost, -U, postgres, -d, sqlobserver]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    networks: [repository]
+    cpus: "${POSTGRES_CPUS:-2}"
+    mem_limit: "${POSTGRES_MEMORY:-2g}"
+
+  migrate:
+    <<: *runtime
+    restart: "no"
+    build: {context: ., dockerfile: src/SqlObserver.Server/Dockerfile, target: migrate}
+    secrets: [migrator_connection, ca.crt]
+    depends_on: {postgres: {condition: service_healthy}}
+    networks: [repository]
+    cpus: "1"
+    mem_limit: 512m
+
+  sqlobserver-server:
+    <<: *runtime
+    build: {context: ., dockerfile: src/SqlObserver.Server/Dockerfile}
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Kestrel__Endpoints__Https__Url: https://+:8443
+      Kestrel__Endpoints__Https__Certificate__Path: /run/secrets/server.crt
+      Kestrel__Endpoints__Https__Certificate__KeyPath: /run/secrets/server.key
+      Kestrel__Endpoints__Probe__Url: http://127.0.0.1:9000
+    volumes:
+      - ${SQLOBSERVER_SECRETS_DIR:?}/server.json:/app/appsettings.Production.json:ro
+      - key-ring:/var/lib/sqlobserver/keys
+    secrets: [server.key, server.crt, ca.crt, data_protection.crt, data_protection.key, client_secret, live_activity_key, query_content_key]
+    ports: ["${SQLOBSERVER_BIND:-127.0.0.1}:${SQLOBSERVER_PORT:-8443}:8443"]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    healthcheck:
+      test: [CMD, dotnet, SqlObserver.Server.dll, --healthcheck]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+    networks: [repository, app]
+    cpus: "${SERVER_CPUS:-2}"
+    mem_limit: "${SERVER_MEMORY:-1g}"
+
+  sqlobserver-collector:
+    <<: *runtime
+    build: {context: ., dockerfile: src/SqlObserver.Collector/Dockerfile}
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      SqlObserver__Collector__HealthFile: /tmp/sqlobserver-collector-ready
+    volumes:
+      - ${SQLOBSERVER_SECRETS_DIR:?}/collector.json:/app/appsettings.Production.json:ro
+    secrets: [ca.crt, live_activity_key, query_content_key]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    healthcheck:
+      test: [CMD-SHELL, 'test -f /tmp/sqlobserver-collector-ready && test $$(( $$(date +%s) - $$(stat -c %Y /tmp/sqlobserver-collector-ready) )) -lt 45']
+      interval: 15s
+      timeout: 3s
+      retries: 4
+    networks: [repository, targets]
+    cpus: "${COLLECTOR_CPUS:-2}"
+    mem_limit: "${COLLECTOR_MEMORY:-1g}"
+
+networks:
+  repository: {internal: true}
+  app: {}
+  targets: {}
+volumes:
+  postgres-data: {}
+  key-ring: {}
+secrets:
+  postgres_password:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/postgres_password
+  init_logins.sql:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/init_logins.sql
+  postgres.key:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/postgres.key
+  postgres.crt:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/postgres.crt
+  ca.crt:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/ca.crt
+  migrator_connection:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/migrator_connection
+  server.key:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/server.key
+  server.crt:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/server.crt
+  data_protection.crt:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/data_protection.crt
+  data_protection.key:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/data_protection.key
+  client_secret:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/client_secret
+  live_activity_key:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/live_activity_key
+  query_content_key:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/query_content_key

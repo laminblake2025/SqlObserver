@@ -131,3 +131,7 @@ The four M12 supply-chain runbooks are versioned, documentation-only procedures 
 ## Evolution constraints
 
 PostgreSQL-backed leases precede any broker. A broker, additional deployable process, new target write behavior, or expanded MCP authority requires a new ADR. Completed milestone behavior is not reshaped for convenience without updating its governing decision. Initial and planned platform claims are tracked in the [support matrix](support-matrix.md), and work is sequenced in [BACKLOG.md](../../BACKLOG.md).
+
+## Container and Azure MCP topology
+
+An independently deployed Azure Container Apps gateway accepts authenticated MCP over HTTPS and connects to the fixed Server MCP endpoint. Server resolves the invoking principal's grants and records invocation audit through its existing application services. PostgreSQL and monitored SQL Server endpoints stay on the application side. A private route, an outbound tunnel, or an explicitly configured public HTTPS route can carry that request. The same Server and Collector entry points also remain available to the Windows installer. [ADR-0028](../adr/ADR-0028-linux-containers-and-azure-mcp.md)

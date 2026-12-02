@@ -155,7 +155,7 @@ public sealed class M11McpAuditPostgreSqlIntegrationTests
     {
         await using RepositoryTestDatabase database = await _fixture.CreateDatabaseAsync();
         var runner = new PostgreSqlMigrationPort(database.DataSource);
-        MigrationBatchResult before = await runner.ApplyPendingAsync(new MigrationApplyRequest(77, Timeout), CancellationToken.None);
+        MigrationBatchResult before = await runner.ApplyPendingAsync(new MigrationApplyRequest(77, PostgreSql18Fixture.SchemaSetupTimeout), CancellationToken.None);
         Assert.False(before.HasFailures);
         Assert.Equal(77, before.Results.Count);
         McpInvocationAuditRecord record = CreateRecord(Guid.NewGuid());
@@ -203,7 +203,7 @@ public sealed class M11McpAuditPostgreSqlIntegrationTests
         try
         {
             var runner = new PostgreSqlMigrationPort(database.DataSource);
-            MigrationBatchResult result = await runner.ApplyPendingAsync(new MigrationApplyRequest(256, Timeout), CancellationToken.None);
+            MigrationBatchResult result = await runner.ApplyPendingAsync(new MigrationApplyRequest(256, PostgreSql18Fixture.SchemaSetupTimeout), CancellationToken.None);
             Assert.False(result.HasFailures);
             return database;
         }

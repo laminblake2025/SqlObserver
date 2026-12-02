@@ -1,0 +1,15 @@
+# Locally built outputs of vendor-images.py. Combine with docker-compose.production.yml.
+services:
+  sqlobserver-server:
+    image: sqlobserver/server:prefetched
+    pull_policy: never
+  sqlobserver-collector:
+    image: sqlobserver/collector:prefetched
+    pull_policy: never
+  migrate:
+    image: sqlobserver/migrate:prefetched
+    pull_policy: never
+  sqlobserver-mcp-gateway:
+    profiles: [gateway]
+    image: sqlobserver/mcp-gateway:prefetched
+    pull_policy: never

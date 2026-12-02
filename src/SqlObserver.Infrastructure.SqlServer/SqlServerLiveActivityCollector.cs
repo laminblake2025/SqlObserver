@@ -29,6 +29,12 @@ public sealed class SqlServerLiveActivityCollector(ILiveActivityProtector protec
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
         await using var connection=await connections.OpenConnectionAsync(target.Connection,deadline.Token).ConfigureAwait(false);
+        if (target.Connection.Profile is not null)
+        {
+            BoundLoginProbe probe = await BoundLoginProbe.ReadAsync(connection, deadline.Token).ConfigureAwait(false);
+            if (probe.Classify(target.Connection.AuthenticationMode).Outcome != SqlObserver.Domain.Capabilities.CapabilityDiscoveryOutcome.Supported)
+                throw new InvalidOperationException("Target identity or live-activity permissions do not match the configured contract.");
+        }
         await using var command=new SqlCommand(Sql,connection) { CommandTimeout=5 };
         command.Parameters.AddWithValue("captureText",protector.IsAvailable);
         var rows=new List<LiveActivityRow>();

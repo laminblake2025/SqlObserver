@@ -12,3 +12,11 @@ test('target receipts preserve administrator-approved trust without relabeling v
     assert.throws(() => parseObservationTarget({ ...target, encryptionMode }));
   }
 });
+
+test('target receipts preserve the configured SQL identity mode', () => {
+  const target = registeredTarget(registrationRequest());
+  for (const authenticationMode of ['windows_integrated_service_identity', 'sql_password', 'entra_managed_identity', 'entra_workload_identity']) {
+    assert.equal(parseObservationTarget({ ...target, authenticationMode }).authenticationMode, authenticationMode);
+  }
+  assert.throws(() => parseObservationTarget({ ...target, authenticationMode: 'unknown' }));
+});

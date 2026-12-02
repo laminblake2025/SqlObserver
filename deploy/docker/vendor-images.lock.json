@@ -1,0 +1,17 @@
+{
+  "sdk": {
+    "source": "mcr.microsoft.com/dotnet/sdk:10.0.203-noble@sha256:8a90a473da5205a16979de99d2fc20975e922c68304f5c79d564e666dc3982fc",
+    "manifestLinuxAmd64": "sha256:6d7f69bc7bc9d4510ca255977b1f53ce52a79307e048a91450b2aecd63627cc3",
+    "config": "sha256:36cd2f00ec659f21cd63724ca026cd3c64238edefa726fb3a8fd1686ce7a157e"
+  },
+  "aspnet": {
+    "source": "mcr.microsoft.com/dotnet/aspnet:10.0-azurelinux3.0@sha256:89570e7bfd580a74dd99b72498f01fc1a7a56f815b51eba57f2444a0e3b7d9fc",
+    "manifestLinuxAmd64": "sha256:8c2588a7c37d8b63ce628943266d70e689d7c69cbcaa4eb6c30b10cfec163f81",
+    "config": "sha256:f488e4afb46ef2e8b4d02bbd9d9b8ad595062a956f9f0239f8003d53f984f84d"
+  },
+  "node": {
+    "source": "node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94",
+    "manifestLinuxAmd64": "sha256:7cc56ef285a8568121537d17b05e72128f01b89c54607b51acf084a50ef483f3",
+    "config": "sha256:e894118949319b479bfc3e16e545cb2f85b7a2194aa86ea9cd4e29538f2b13c3"
+  }
+}

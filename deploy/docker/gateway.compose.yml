@@ -1,0 +1,31 @@
+services:
+  sqlobserver-mcp-gateway:
+    profiles: [gateway]
+    build: {context: ., dockerfile: src/SqlObserver.McpGateway/Dockerfile}
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp]
+    group_add: ["${SQLOBSERVER_SECRETS_GID:?}"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Kestrel__Endpoints__Https__Url: https://+:8443
+      Kestrel__Endpoints__Https__Certificate__Path: /run/secrets/gateway.crt
+      Kestrel__Endpoints__Https__Certificate__KeyPath: /run/secrets/gateway.key
+      SSL_CERT_FILE: /run/secrets/ca-bundle.crt
+    secrets: [gateway.crt, gateway.key, ca-bundle.crt]
+    volumes:
+      - ${SQLOBSERVER_SECRETS_DIR:?}/gateway.json:/app/appsettings.Production.json:ro
+    ports: ["127.0.0.1:${GATEWAY_PORT:-8444}:8443"]
+    networks: [app]
+    mem_limit: 512m
+    cpus: "1"
+secrets:
+  gateway.crt:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/gateway.crt
+  gateway.key:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/gateway.key
+  ca-bundle.crt:
+    file: ${SQLOBSERVER_SECRETS_DIR:?}/ca-bundle.crt

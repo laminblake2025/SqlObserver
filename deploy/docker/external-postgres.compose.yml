@@ -1,0 +1,13 @@
+# Compose v2.24.4 or newer. Configure all three PostgreSQL connection secrets first.
+services:
+  postgres:
+    profiles: [bundled-postgres]
+  migrate:
+    depends_on: !reset {}
+    networks: !override [database-egress]
+  sqlobserver-server:
+    networks: !override [database-egress, app]
+  sqlobserver-collector:
+    networks: !override [database-egress, targets]
+networks:
+  database-egress: {}

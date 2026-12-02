@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.RateLimiting;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Negotiate;
@@ -15,16 +16,37 @@ using SqlObserver.Server;
 using SqlObserver.Reporting;
 using SqlObserver.Observability;
 
+if (args is ["--healthcheck"])
+{
+    Environment.ExitCode = await ContainerReadinessProbe.CheckAsync();
+    return;
+}
+
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
-builder.Services.AddWindowsService(options => options.ServiceName = "SqlObserver Server");
+if (OperatingSystem.IsWindows())
+{
+    builder.Services.AddWindowsService(options => options.ServiceName = "SqlObserver Server");
+}
+else
+{
+    builder.Logging.AddJsonConsole();
+}
+EntraAccess? entraAccess = null;
 if (DevelopmentAuthentication.ValidateConfiguration(builder.Environment, builder.Configuration))
 {
     builder.Services.AddAuthentication(DevelopmentAuthentication.SchemeName)
         .AddScheme<AuthenticationSchemeOptions, DevelopmentAuthenticationHandler>(
             DevelopmentAuthentication.SchemeName, static _ => { });
 }
+else if (string.Equals(builder.Configuration["SqlObserver:Authentication:Provider"], "Entra", StringComparison.Ordinal))
+{
+    entraAccess = builder.Services.AddSqlObserverEntra(builder.Configuration);
+}
 else
 {
+    if (builder.Configuration["SqlObserver:Authentication:Provider"] is not (null or "Windows"))
+        throw new InvalidOperationException("Unknown SqlObserver authentication provider.");
+
     AuthenticationBuilder authentication = builder.Services
         .AddAuthentication(NegotiateDefaults.AuthenticationScheme);
     if (!builder.Environment.IsEnvironment("ContractTesting")) authentication.AddNegotiate();
@@ -34,7 +56,10 @@ builder.Services.AddAuthorizationBuilder().SetFallbackPolicy(
         .RequireAuthenticatedUser()
         .Build());
 builder.Services.AddProblemDetails();
-builder.Services.AddDataProtection();
+builder.Services.AddSingleton(new AzureMcpIntegration(builder.Configuration));
+builder.Services.AddHttpClient("AzureMcpProbe", static client => client.Timeout = TimeSpan.FromSeconds(4))
+    .ConfigurePrimaryHttpMessageHandler(static services => services.GetRequiredService<AzureMcpIntegration>().CreateProbeHandler());
+builder.Services.AddSqlObserverDataProtection(builder.Configuration);
 builder.Services.AddSqlObserverServerObservability(builder.Configuration, builder.Environment);
 builder.Services.AddOptions<OperationalHealthServerOptions>().Validate(options => options.RequestTimeout > TimeSpan.Zero && options.RequestTimeout <= TimeSpan.FromMinutes(2), "Operational health timeout must be positive and bounded.").ValidateOnStart();
 builder.Services.AddRequestTimeouts(options =>
@@ -54,13 +79,19 @@ AdministrativeMutationRateLimitSettings administrativeMutationLimits =
 builder.Services.AddRateLimiter(options => options.AddPolicy(
     AdministrativeMutationRateLimitPolicy.PolicyName,
     new AdministrativeMutationRateLimitPolicy(administrativeMutationLimits)));
+builder.Services.AddRateLimiter(options => options.AddFixedWindowLimiter("container-readiness", limiter =>
+{
+    limiter.PermitLimit = 60;
+    limiter.Window = TimeSpan.FromMinutes(1);
+    limiter.QueueLimit = 0;
+}));
 builder.WebHost.ConfigureKestrel(options =>
     options.Limits.MaxRequestBodySize = RequestBodyLimitMiddleware.KestrelMaximumRequestBytes);
 builder.Services.AddSingleton(static services =>
-    WindowsAuthorizationConfiguration.CreateResolver(
-        services.GetRequiredService<IConfiguration>()));
+    services.GetService<EntraAccess>()?.Resolver ??
+    WindowsAuthorizationConfiguration.CreateResolver(services.GetRequiredService<IConfiguration>()));
 // Validate the complete bounded responder roster now, before accepting requests.
-builder.Services.AddSingleton<IAlertAssignmentEligibilityPort>(ConfiguredAlertAssignmentEligibility.Create(builder.Configuration));
+builder.Services.AddSingleton<IAlertAssignmentEligibilityPort>(ConfiguredAlertAssignmentEligibility.Create(builder.Configuration, entraAccess?.DisabledActorSids));
 builder.Services.AddSingleton<IIdentityFingerprintKeyProvider>(_ =>
     new ConfigurationIdentityFingerprintKeyProvider(() => builder.Configuration["SqlObserver:IdentityFingerprintKey"]));
 builder.Services.AddSingleton<IdentityFingerprintKey>(services =>
@@ -71,7 +102,8 @@ builder.Services.AddSingleton(static services =>
     string repositoryConfiguration = configuration.GetConnectionString("SqlObserverRepository") ??
         throw new InvalidOperationException("The SqlObserver repository is not configured.");
     return PostgreSqlTargetControlPlane.Create(repositoryConfiguration, "SqlObserver.Server", services.GetRequiredService<IdentityFingerprintKey>(),
-        new SqlServerCertificateTrustOverrides(configuration.GetSection(SqlServerCertificateTrustOverrides.ConfigurationSection).Get<SqlServerCertificateTrustOverride[]>() ?? []));
+        new SqlServerCertificateTrustOverrides(configuration.GetSection(SqlServerCertificateTrustOverrides.ConfigurationSection).Get<SqlServerCertificateTrustOverride[]>() ?? [],
+                configuration.GetSection(SqlServerAuthenticationProfile.ConfigurationSection).Get<SqlServerAuthenticationProfile[]>() ?? []));
 });
 builder.Services.AddSingleton<IObservationTargetRepositoryPort>(static services =>
     services.GetRequiredService<PostgreSqlTargetControlPlane>().Targets);
@@ -81,6 +113,8 @@ builder.Services.AddSingleton<ICapabilityProfileRepositoryPort>(static services 
     services.GetRequiredService<PostgreSqlTargetControlPlane>().CapabilityProfiles);
 builder.Services.AddSingleton<IAdministrativeAuditPort>(static services =>
     services.GetRequiredService<PostgreSqlTargetControlPlane>().AdministrativeAudit);
+builder.Services.AddSingleton<IGatewayAdmissionPort>(static services => services.GetRequiredService<PostgreSqlTargetControlPlane>().GatewayAdmission);
+builder.Services.AddSingleton<GatewayAdmissionService>();
 builder.Services.AddSingleton<IMcpInvocationAuditPort>(static services =>
     services.GetRequiredService<PostgreSqlTargetControlPlane>().McpInvocationAudit);
 builder.Services.AddSingleton<IMetricSeriesProjectionRepositoryPort>(static services =>
@@ -165,7 +199,7 @@ builder.Services.AddSingleton<IServerWaitTrendRepositoryPort>(static services =>
     (PostgreSqlActivityProjectionPort)services.GetRequiredService<PostgreSqlTargetControlPlane>().ActivityProjections);
 builder.Services.AddSingleton<IServerWaitTrendQueryService, ServerWaitTrendQueryService>();
 builder.Services.AddSingleton<ILiveActivityRepository>(s => s.GetRequiredService<PostgreSqlTargetControlPlane>().LiveActivity);
-builder.Services.AddSingleton<ILiveActivityProtector>(_ => new LiveActivityProtector(builder.Configuration["SqlObserver:LiveActivity:ProtectedKeyPath"]));
+builder.Services.AddSingleton<ILiveActivityProtector>(_ => new LiveActivityProtector(builder.Configuration["SqlObserver:LiveActivity:ProtectedKeyPath"], builder.Configuration["SqlObserver:LiveActivity:MountedKeyPath"]));
 builder.Services.AddSingleton<ILiveActivityQueryService>(s => new LiveActivityQueryService(s.GetRequiredService<ILiveActivityRepository>(), s.GetRequiredService<ILiveActivityProtector>(), TimeProvider.System));
 builder.Services.AddSingleton<IDeadlockProjectionRepositoryPort>(static services => services.GetRequiredService<PostgreSqlTargetControlPlane>().DeadlockProjections);
 builder.Services.AddSingleton<IDeadlockProjectionQueryService, DeadlockProjectionQueryService>();
@@ -198,7 +232,7 @@ builder.Services.AddSingleton<IConfigurationCollectionAdministrationPort>(static
 builder.Services.AddSingleton<IQueryStorePlanRegressionRepositoryPort>(static services =>
     services.GetRequiredService<PostgreSqlTargetControlPlane>().QueryStorePlanRegressions);
 builder.Services.AddSingleton<SqlObserver.Domain.SensitiveData.IQuerySensitiveContentProtector>(_ =>
-    new SqlObserver.Infrastructure.Windows.QuerySensitiveContentProtector(builder.Configuration["SqlObserver:QueryContent:ProtectedKeyPath"]));
+    new SqlObserver.Infrastructure.Windows.QuerySensitiveContentProtector(builder.Configuration["SqlObserver:QueryContent:ProtectedKeyPath"], builder.Configuration["SqlObserver:QueryContent:MountedKeyPath"]));
 builder.Services.AddSingleton<IQueryTextReadService, QueryTextReadService>();
 builder.Services.AddSingleton<IQueryPlanReadService, QueryPlanReadService>();
 builder.Services.AddSingleton<IQueryPlanWaitReadService, QueryPlanWaitReadService>();
@@ -308,17 +342,30 @@ builder.Services.AddSqlObserverMcp(builder.Configuration);
 // otherwise isolated API test into a production connection attempt.  Keep the
 // worker enabled for every real host while fencing it out of contract tests.
 WebApplication app = builder.Build();
+if (builder.Configuration.GetValue<bool>("SqlObserver:RequireCurrentSchema"))
+    await SqlObserver.Infrastructure.PostgreSql.PostgreSqlStartupSchema.RequireCurrentAsync(
+        builder.Configuration.GetConnectionString("SqlObserverRepository"), app.Lifetime.ApplicationStopping);
 WebInterfaceAssetCatalog? webInterface = WebInterfaceAssetCatalog.Load(builder.Configuration);
 
 app.UseMiddleware<SafeApiExceptionMiddleware>();
 app.UseRequestTimeouts();
 app.UseAuthentication();
+app.Use(async (context, next) =>
+{
+    if (context.Items["SqlObserver.VerifiedGateway"] is not true) { await next(context).ConfigureAwait(false); return; }
+    bool completed = false;
+    try { await next(context).ConfigureAwait(false); completed = true; }
+    finally { context.RequestServices.GetRequiredService<AzureMcpIntegration>().RecordRequest(context, completed); }
+});
 app.UseMiddleware<McpHttpAuditBoundaryMiddleware>();
+app.Use(AzureMcpIntegration.EnforceAdmissionAsync);
 app.UseAuthorization();
 app.UseMiddleware<ApiMutationOriginMiddleware>();
 app.UseRateLimiter();
 app.UseMiddleware<RequestBodyLimitMiddleware>();
-app.MapSqlObserverServiceStatusEndpoints(includeRootDescriptor: webInterface is null);
+app.MapSqlObserverServiceStatusEndpoints(includeRootDescriptor: webInterface is null,
+    enableContainerProbes: app.Configuration.GetValue<bool>("SqlObserver:EnableContainerProbes"));
+AzureMcpIntegration.Map(app);
 app.MapObservationTargetEndpoints();
 app.MapTargetHealthEndpoints();
 app.MapBackupZoneQualificationEndpoints();

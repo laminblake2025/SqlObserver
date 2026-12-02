@@ -61,7 +61,7 @@ public static class WindowsAuthorizationConfiguration
             targetIds);
     }
 
-    private static ApplicationRole ParseRole(string value)
+    internal static ApplicationRole ParseRole(string value)
     {
         if (!Enum.TryParse(value, ignoreCase: false, out ApplicationRole role) || !Enum.IsDefined(role))
         {

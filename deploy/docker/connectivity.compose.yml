@@ -1,0 +1,37 @@
+services:
+  sqlobserver-server:
+    networks:
+      tunnel: {}
+  sqlobserver-connectivity:
+    profiles: [tunnel]
+    build:
+      context: .
+      dockerfile: src/SqlObserver.Connectivity/Dockerfile
+    environment:
+      SSH_HOST: ${TUNNEL_SSH_HOST:?Set jump host DNS name}
+      SSH_USER: ${TUNNEL_SSH_USER:-sqlobserver_tunnel}
+      SSH_PORT: ${TUNNEL_SSH_PORT:-22}
+      SSH_PRIVATE_BIND_IP: ${TUNNEL_PRIVATE_IP:?Set jump host private IP}
+      SSH_PRIVATE_BIND_PORT: ${TUNNEL_PRIVATE_PORT:-8443}
+      UPSTREAM_HOST: ${TUNNEL_UPSTREAM_HOST:-sqlobserver-server}
+      UPSTREAM_PORT: ${TUNNEL_UPSTREAM_PORT:-8443}
+      TUNNEL_MAX_CONNECTIONS: ${TUNNEL_MAX_CONNECTIONS:-16}
+      TUNNEL_CONNECTION_LIFETIME_SECONDS: ${TUNNEL_CONNECTION_LIFETIME_SECONDS:-300}
+      TUNNEL_CONNECT_TIMEOUT_SECONDS: ${TUNNEL_CONNECT_TIMEOUT_SECONDS:-10}
+    secrets: [tunnel_key, tunnel_hosts]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=2m,mode=1777
+    cpus: 0.25
+    mem_limit: 80m
+    restart: unless-stopped
+    networks: [tunnel]
+secrets:
+  tunnel_key:
+    file: ${TUNNEL_SSH_KEY_FILE:?Set path to SSH key}
+  tunnel_hosts:
+    file: ${TUNNEL_HOSTS_FILE:?Set path to pinned known_hosts}
+networks:
+  tunnel:

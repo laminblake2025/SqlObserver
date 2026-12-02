@@ -97,6 +97,14 @@ public sealed class LabBootstrapReaderProvisioningTests(PostgreSql18Fixture fixt
             Assert.Equal(380, recentMigration.Migration.Number.Value);
             Assert.Equal("recent_completion_read_path", recentMigration.Migration.Name);
             Assert.Equal(MigrationOutcome.Applied, recentMigration.Outcome);
+            MigrationBatchResult schemaReadiness = await port.ApplyPendingAsync(new(1, timeout), default);
+            Assert.False(schemaReadiness.HasFailures);
+            Assert.Equal(381, Assert.Single(schemaReadiness.Results).Migration.Number.Value);
+            MigrationBatchResult integrationContracts = await port.ApplyPendingAsync(new(2, timeout), default);
+            Assert.False(integrationContracts.HasFailures);
+            Assert.Collection(integrationContracts.Results,
+                result => Assert.Equal(382, result.Migration.Number.Value),
+                result => Assert.Equal(383, result.Migration.Number.Value));
             Assert.Empty((await port.ApplyPendingAsync(new(1, timeout), default)).Results);
         }
         finally

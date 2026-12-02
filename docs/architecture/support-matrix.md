@@ -76,3 +76,7 @@ M3 can discover a bounded capability profile with Windows integrated authenticat
 ## M9 operational health
 
 Backups, SQL Agent history, TempDB, and Availability Groups use passive read-only SQL with fixed execution bounds. SQL Server Agent is unsupported on Express; Availability Groups require HADR and non-Express editions. Live SQL Server and PostgreSQL certification is environment-dependent.
+
+## Linux container and Azure gateway qualification
+
+The container implementation adds packaging and identity paths. Live Windows service, Kerberos, cloud SQL, and private-network Azure qualification each require their own fixtures. The acceptance report records the image, migration, protocol and identity checks actually executed. [Container acceptance evidence](../deployment/container-acceptance.md)

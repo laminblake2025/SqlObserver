@@ -1439,7 +1439,7 @@ public sealed partial class M8AlertingPostgreSqlIntegrationTests
         try
         {
             var runner = new PostgreSqlMigrationPort(database.DataSource);
-            MigrationBatchResult result = await runner.ApplyPendingAsync(new MigrationApplyRequest(MigrationBatchResult.MaximumResults, new RepositoryCallTimeout(TimeSpan.FromSeconds(30))), CancellationToken.None);
+            MigrationBatchResult result = await runner.ApplyPendingAsync(new MigrationApplyRequest(MigrationBatchResult.MaximumResults, PostgreSql18Fixture.SchemaSetupTimeout), CancellationToken.None);
             Assert.False(result.HasFailures);
             await using var partitions = database.DataSource.CreateCommand("SELECT control.ensure_daily_metric_partition(current_date-1); SELECT control.ensure_daily_metric_partition(current_date);" );
             await partitions.ExecuteNonQueryAsync();

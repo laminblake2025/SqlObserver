@@ -124,9 +124,17 @@ public sealed partial class CapabilityDiscoveryWorker : BackgroundService
 
     private static ActorSecurityIdentifier ResolveServiceActorSid()
     {
+        if (OperatingSystem.IsLinux())
+        {
+            // The Unix user SID namespace identifies the effective process UID in audit rows.
+            string status = File.ReadLines("/proc/self/status").First(line => line.StartsWith("Uid:", StringComparison.Ordinal));
+            uint uid = uint.Parse(status.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[2],
+                System.Globalization.CultureInfo.InvariantCulture);
+            return new ActorSecurityIdentifier(FormattableString.Invariant($"S-1-22-1-{uid}"));
+        }
         if (!OperatingSystem.IsWindows())
         {
-            throw new PlatformNotSupportedException("SqlObserver.Collector requires Windows service identity.");
+            throw new PlatformNotSupportedException("The collector audit identity is unavailable on this platform.");
         }
 
         using WindowsIdentity identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);

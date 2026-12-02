@@ -13,7 +13,7 @@ public sealed class M12ReportsPostgreSqlIntegrationTests(PostgreSql18Fixture fix
     public async Task ReportCreationIsIdempotentScopedAndMaterializedAtomically()
     {
         await using RepositoryTestDatabase database = await fixture.CreateDatabaseAsync();
-        MigrationBatchResult migration = await new PostgreSqlMigrationPort(database.DataSource).ApplyPendingAsync(new MigrationApplyRequest(MigrationBatchResult.MaximumResults, new RepositoryCallTimeout(TimeSpan.FromSeconds(30))), CancellationToken.None);
+        MigrationBatchResult migration = await new PostgreSqlMigrationPort(database.DataSource).ApplyPendingAsync(new MigrationApplyRequest(MigrationBatchResult.MaximumResults, PostgreSql18Fixture.SchemaSetupTimeout), CancellationToken.None);
         Assert.False(migration.HasFailures);
         await using (NpgsqlConnection roleConnection = await database.DataSource.OpenConnectionAsync())
         {
@@ -74,7 +74,7 @@ public sealed class M12ReportsPostgreSqlIntegrationTests(PostgreSql18Fixture fix
     public async Task FencedExpiryRemovesExpiredRowsWithoutTargetScopeFiltering()
     {
         await using RepositoryTestDatabase database = await fixture.CreateDatabaseAsync();
-        MigrationBatchResult migration = await new PostgreSqlMigrationPort(database.DataSource).ApplyPendingAsync(new MigrationApplyRequest(MigrationBatchResult.MaximumResults, new RepositoryCallTimeout(TimeSpan.FromSeconds(30))), CancellationToken.None);
+        MigrationBatchResult migration = await new PostgreSqlMigrationPort(database.DataSource).ApplyPendingAsync(new MigrationApplyRequest(MigrationBatchResult.MaximumResults, PostgreSql18Fixture.SchemaSetupTimeout), CancellationToken.None);
         Assert.False(migration.HasFailures);
         Guid target = Guid.NewGuid(), expired = Guid.NewGuid(), live = Guid.NewGuid(), owner = Guid.NewGuid();
         await using (NpgsqlConnection admin = await database.DataSource.OpenConnectionAsync())
@@ -100,7 +100,7 @@ public sealed class M12ReportsPostgreSqlIntegrationTests(PostgreSql18Fixture fix
     public async Task AllFixedMaterializersCreateSnapshotBoundRuns()
     {
         await using RepositoryTestDatabase database = await fixture.CreateDatabaseAsync();
-        MigrationBatchResult migration = await new PostgreSqlMigrationPort(database.DataSource).ApplyPendingAsync(new MigrationApplyRequest(MigrationBatchResult.MaximumResults, new RepositoryCallTimeout(TimeSpan.FromSeconds(30))), CancellationToken.None);
+        MigrationBatchResult migration = await new PostgreSqlMigrationPort(database.DataSource).ApplyPendingAsync(new MigrationApplyRequest(MigrationBatchResult.MaximumResults, PostgreSql18Fixture.SchemaSetupTimeout), CancellationToken.None);
         Assert.False(migration.HasFailures);
         Guid target = Guid.NewGuid();
         await using (NpgsqlConnection admin = await database.DataSource.OpenConnectionAsync()) { await using var insert = new NpgsqlCommand("INSERT INTO control.observation_target(instance_id,instance_key,display_name,created_at,updated_at,discovery_requested_at) VALUES(@id,@key,'materializer test',statement_timestamp(),statement_timestamp(),statement_timestamp());", admin); insert.Parameters.AddWithValue("id", target); insert.Parameters.AddWithValue("key", $"materializer-{target:N}"); await insert.ExecuteNonQueryAsync(); }

@@ -23,11 +23,17 @@ public sealed class SqlServerCertificateTrustOverrides
     public static SqlServerCertificateTrustOverrides None { get; } = new([]);
     private readonly Dictionary<Guid, SqlServerCertificateTrustOverride> entries;
 
-    public SqlServerCertificateTrustOverrides(IReadOnlyList<SqlServerCertificateTrustOverride> entries)
+    private readonly Dictionary<Guid, SqlServerAuthenticationProfile> profiles;
+
+    public SqlServerCertificateTrustOverrides(IReadOnlyList<SqlServerCertificateTrustOverride> entries,
+        IReadOnlyList<SqlServerAuthenticationProfile>? authenticationProfiles = null)
     {
         ArgumentNullException.ThrowIfNull(entries);
         if (entries.Count > 32) throw new ArgumentException("At most 32 certificate trust exceptions are allowed.", nameof(entries));
         this.entries = entries.ToDictionary(entry => entry.TargetId);
+        profiles = (authenticationProfiles ?? []).ToDictionary(profile => profile.TargetId);
+        if (profiles.Keys.Any(this.entries.ContainsKey))
+            throw new ArgumentException("A credential-bound target cannot have a certificate validation exception.", nameof(authenticationProfiles));
     }
 
     public SqlServerConnectionPolicy Apply(Guid targetId, SqlServerConnectionPolicy policy)
@@ -36,6 +42,6 @@ public sealed class SqlServerCertificateTrustOverrides
         bool trusted = entries.TryGetValue(targetId, out var entry) &&
             policy.Endpoint.InstanceName is null && policy.Endpoint.TcpPort == entry.TcpPort &&
             string.Equals(policy.Endpoint.HostName.Value, entry.Host, StringComparison.OrdinalIgnoreCase);
-        return new SqlServerConnectionPolicy(policy.Endpoint, policy.ConnectTimeout, policy.CertificateHostName, trusted);
+        return new SqlServerConnectionPolicy(policy.Endpoint, policy.ConnectTimeout, policy.CertificateHostName, trusted, profiles.GetValueOrDefault(targetId));
     }
 }

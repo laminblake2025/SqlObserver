@@ -14,7 +14,7 @@
     },
     {
       "path": "Directory.Packages.props",
-      "sha256": "bf0b77d6b92b590b7945157a9dd5877a68a0ed1fb6969044c90e732f69ee978a"
+      "sha256": "c7ec772dc40c99dd9f0ec2577ea4efefd8ad948397a7150a5b3dfca238a085bf"
     },
     {
       "path": "global.json",
@@ -58,7 +58,7 @@
     },
     {
       "path": "src/SqlObserver.Collector/packages.lock.json",
-      "sha256": "4b7c3a47c0f0d00793255f0f83deb8e5842bd041935eebb6c4adfbc32420cfb6"
+      "sha256": "0254eb2ee5682fac61c5846fc37e9df8428a4b0f9af9afcb29076d972028e904"
     },
     {
       "path": "src/SqlObserver.Collector.Abstractions/SqlObserver.Collector.Abstractions.csproj",
@@ -94,11 +94,11 @@
     },
     {
       "path": "src/SqlObserver.Infrastructure.SqlServer/SqlObserver.Infrastructure.SqlServer.csproj",
-      "sha256": "2ffaf7fdaf57ded7d9183b0382a8aa5acc382522c81baebcc72ff9c0884f183a"
+      "sha256": "836e0a40f0ec6d6a59777f4343e4bfd0f8218457aee2827f000ad78e8f5398c8"
     },
     {
       "path": "src/SqlObserver.Infrastructure.SqlServer/packages.lock.json",
-      "sha256": "e3fef6871ed4f48895a21481470e1cfd726402afbb33e5f336fb33773774458a"
+      "sha256": "940e8ae6c0594d19c97ef2546533186a88ad35d9d89651169f25da75c28af446"
     },
     {
       "path": "src/SqlObserver.Infrastructure.Windows/SqlObserver.Infrastructure.Windows.csproj",
@@ -150,11 +150,11 @@
     },
     {
       "path": "src/SqlObserver.Server/SqlObserver.Server.csproj",
-      "sha256": "168a9680121046f74bc64e2baa9e4313ba4c8279bf3bde89762da30d6385be93"
+      "sha256": "3adcf7b167b8d98e8095116589994906872a3a591ccfd5c08a8a9c9c7ce3a279"
     },
     {
       "path": "src/SqlObserver.Server/packages.lock.json",
-      "sha256": "63f774474453eae1a14ebcecece996fcb4b8764064f4a47bd1eb01c79ee40f76"
+      "sha256": "b775c13fb6e2ec394170ee0eacb94d9b82ac75c0d686dcff21894f6efba183d9"
     },
     {
       "path": "web/contracts/web-asset-manifest.v1.schema.json",

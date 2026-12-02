@@ -442,7 +442,13 @@ public static class ObservationTargetEndpoints
             target.ConnectionPolicy.Endpoint.InstanceName?.Value,
             target.ConnectionPolicy.Endpoint.TcpPort,
             target.ConnectionPolicy.CertificateHostName?.Value,
-            "windows_integrated_service_identity",
+            target.ConnectionPolicy.AuthenticationMode switch
+            {
+                SqlServerAuthenticationMode.SqlPassword => "sql_password",
+                SqlServerAuthenticationMode.EntraManagedIdentity => "entra_managed_identity",
+                SqlServerAuthenticationMode.EntraWorkloadIdentity => "entra_workload_identity",
+                _ => "windows_integrated_service_identity",
+            },
             target.ConnectionPolicy.TrustServerCertificate ? "mandatory_trust_server_certificate" : "mandatory_validated",
             lifecycle,
             capabilityStatus,

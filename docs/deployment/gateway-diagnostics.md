@@ -1,0 +1,16 @@
+# Gateway diagnostics
+
+Set `SqlObserver__AzureMcp__GatewayEndpoint` on Server to the HTTPS gateway MCP URL. Set `SqlObserver__AzureMcp__Connectivity` to `private`, `outbound` or `public`. These operator-owned settings take effect when Server starts. Keep setting changes in the deployment system's access-controlled revision history. Server ignores diagnostic endpoint settings for routing tool requests.
+
+Open **Servers → Azure MCP integration** using an active SecurityAdministrator with an all-target grant. **Test gateway connection** requests the configured gateway's readiness endpoint with a four-second timeout and platform TLS validation. An internal Container App needs a private route from Server for this probe. A blocked reverse-direction probe can coexist with successful gateway-to-Server calls. Last successful connection test, last successful verified MCP request, and certificate expiry reflect different observations.
+
+The panel counts verified gateway requests since this Server process started. The failure count includes unsuccessful HTTP requests and audited tool denials or failures returned with HTTP status 200. Protocol control messages such as discovery have no tool invocation record and contribute their HTTP status. Use the durable invocation audit for individual tool outcomes and the gateway's edge logs for calls rejected before reaching Server. Correlate audit records, gateway logs and traces using the request correlation ID.
+
+
+## Admit or suspend verified gateway traffic
+
+Migration 0383 creates a disabled admission setting in the application repository. A global SecurityAdministrator opens **Servers → Azure MCP integration** and selects **Enable remote MCP access** after configuring the registrations and target bindings. Each server replica reads the current setting before accepting a verified remote request. **Disable remote MCP access** stops new remote requests while in-flight calls complete. Monitoring, local Windows-authenticated MCP and ordinary web/API traffic keep running.
+
+The deployment must use the Entra provider and pin a gateway client ID. Set `SqlObserver__AzureMcp__AllowGateway=false` to block remote admission at the deployment level, then replace or restart every server replica. A dashboard change cannot override that fence. The gateway endpoint and network destination remain read-only in the browser. Maintain changes to those deployment settings in the site's access-controlled infrastructure revision history, recording the operator, previous and new values, approval and time. The endpoint field controls only the diagnostic probe.
+
+The server applies a requested admission change and records its actor SID, correlation ID, previous/requested value, revision and result in `audit.activity` in one PostgreSQL transaction. The action name is `control.gateway_admission`. Duplicate requests for the current value are harmless. A stale update for a different value returns HTTP 409 and requires reviewing the current state. Authenticated, well-formed commands denied by the role or deployment policy produce a denied audit record. If the repository cannot persist the audit, the transaction cannot take effect. Backups of the application database include the admission setting and its audit history. Verify the restored value and the site-level policy before restoring gateway traffic.

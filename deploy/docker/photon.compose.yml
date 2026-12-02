@@ -1,0 +1,22 @@
+# Build this image set with deploy/docker/photon-bake.hcl before starting Compose.
+services:
+  migrate:
+    image: sqlobserver/migrate:photon
+    pull_policy: never
+    build: !reset null
+  sqlobserver-server:
+    image: sqlobserver/server:photon
+    pull_policy: never
+    build: !reset null
+    # Retained Photon releases include curl and use the same readiness endpoint.
+    healthcheck:
+      test: [CMD, curl, --noproxy, "*", -fsS, --max-time, "4", http://127.0.0.1:9000/health/ready]
+  sqlobserver-collector:
+    image: sqlobserver/collector:photon
+    pull_policy: never
+    build: !reset null
+  sqlobserver-mcp-gateway:
+    profiles: [gateway]
+    image: sqlobserver/mcp-gateway:photon
+    pull_policy: never
+    build: !reset null

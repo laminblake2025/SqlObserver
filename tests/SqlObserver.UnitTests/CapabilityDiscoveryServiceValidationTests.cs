@@ -26,6 +26,27 @@ public sealed class CapabilityDiscoveryServiceValidationTests
         else await AssertInvalidBeforePersistenceAsync(harness);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LiveDiscoveryEvidenceRequiresMatchingOperatorBinding(bool enrolled)
+    {
+        var binding = new SqlServerAuthenticationProfile(Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+            "sql.example.test", 1433, SqlServerAuthenticationMode.SqlPassword, "reader");
+        var harness = CreateHarness(r =>
+        {
+            var probe = new SqlObserver.Infrastructure.SqlServer.BoundLoginProbe(
+                new SqlServerIdentity(new SqlServerVersion(16, 0, 1000, 0), new SqlServerEditionName("Enterprise"),
+                    SqlServerEngineEdition.Enterprise, SqlServerPlatform.Windows),
+                SqlServerAuthenticationScheme.SqlAuthentication, true, false, true, 128);
+            var credentialPolicy = new SqlServerCertificateTrustOverrides([], [binding]).Apply(r.TargetId.Value, r.ConnectionPolicy);
+            return probe.CreateProfile(new(r.TargetId, r.TargetRevision, credentialPolicy, r.Timeout, r.RefreshInterval),
+                CheckedAtUtc, TimeSpan.FromMilliseconds(10));
+        }, binding: enrolled ? binding : null);
+        if (enrolled) Assert.Equal(1, (await harness.RunAsync()).RecordedCount);
+        else await AssertInvalidBeforePersistenceAsync(harness);
+    }
+
     [Fact]
     public async Task TrustExceptionCannotBeRecordedAsValidatedCertificateEvidence()
     {
@@ -395,14 +416,14 @@ public sealed class CapabilityDiscoveryServiceValidationTests
         Func<CapabilityDiscoveryRequest, CapabilityProfile> profileFactory,
         TimeSpan? discoveryTimeout = null,
         TimeSpan? refreshInterval = null,
-        bool trustServerCertificate = false)
+        bool trustServerCertificate = false, SqlServerAuthenticationProfile? binding = null)
     {
         var target = new CapabilityDiscoveryDueTarget(
             new MonitoredInstanceId(Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")),
             new ObservationTargetRevision(3),
             new SqlServerConnectionPolicy(
                 new SqlServerEndpoint(new SqlServerHostName("sql.example.test"), tcpPort: 1433),
-                new SqlServerConnectTimeout(TimeSpan.FromSeconds(5)), trustServerCertificate: trustServerCertificate));
+                new SqlServerConnectTimeout(TimeSpan.FromSeconds(5)), trustServerCertificate: trustServerCertificate, profile: binding));
         var repository = new FakeProfileRepository(target);
         var service = new CapabilityDiscoveryService(
             repository,

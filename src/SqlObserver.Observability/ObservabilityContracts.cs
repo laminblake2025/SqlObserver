@@ -19,6 +19,7 @@ public static class ObservabilityContract
     public const string ActivitySourceName = "SqlObserver.Observability";
     public const string MeterName = "SqlObserver.Observability";
     public const string ServerServiceName = "SqlObserver.Server";
+    public const string GatewayServiceName = "SqlObserver.McpGateway";
     public const string CollectorServiceName = "SqlObserver.Collector";
     public const int MaximumAttributeCount = 12;
     public const int MaximumAttributeValueLength = 64;
@@ -111,7 +112,7 @@ public static class ObservabilityServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
-        if (serviceName is not (ObservabilityContract.ServerServiceName or ObservabilityContract.CollectorServiceName))
+        if (serviceName is not (ObservabilityContract.ServerServiceName or ObservabilityContract.CollectorServiceName or ObservabilityContract.GatewayServiceName))
             throw new ArgumentException("The service name is not a supported SqlObserver host.", nameof(serviceName));
 
         bool contractTesting = environment?.IsEnvironment("ContractTesting") == true ||
@@ -147,6 +148,8 @@ public static class ObservabilityServiceCollectionExtensions
             {
                 tracing.AddSource(ObservabilityContract.ActivitySourceName);
                 tracing.AddSource("SqlObserver.Collectors");
+                tracing.AddSource(ObservabilityContract.GatewayServiceName);
+                tracing.AddSource("SqlObserver.Mcp");
                 configureTracing?.Invoke(tracing);
                 if (tracesEndpoint is not null)
                     tracing.AddOtlpExporter(exporter => exporter.Endpoint = tracesEndpoint);
@@ -155,6 +158,7 @@ public static class ObservabilityServiceCollectionExtensions
             {
                 metrics.AddMeter(ObservabilityContract.MeterName);
                 metrics.AddMeter("SqlObserver.Collectors");
+                metrics.AddMeter(ObservabilityContract.GatewayServiceName);
                 metrics.AddMeter("SqlObserver.Collectors.Scheduler");
                 configureMetrics?.Invoke(metrics);
                 if (metricsEndpoint is not null)

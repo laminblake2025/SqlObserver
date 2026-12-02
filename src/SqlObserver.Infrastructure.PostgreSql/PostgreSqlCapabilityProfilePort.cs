@@ -611,6 +611,7 @@ public sealed class PostgreSqlCapabilityProfilePort : ICapabilityProfileReposito
     {
         SqlServerAuthenticationScheme.Kerberos => "kerberos",
         SqlServerAuthenticationScheme.Ntlm => "ntlm",
+        SqlServerAuthenticationScheme.Federated => "federated",
         SqlServerAuthenticationScheme.SqlAuthentication => "sql_authentication",
         SqlServerAuthenticationScheme.Unknown => "unknown",
         _ => throw new ArgumentOutOfRangeException(nameof(value)),
@@ -620,6 +621,7 @@ public sealed class PostgreSqlCapabilityProfilePort : ICapabilityProfileReposito
     {
         "kerberos" => SqlServerAuthenticationScheme.Kerberos,
         "ntlm" => SqlServerAuthenticationScheme.Ntlm,
+        "federated" => SqlServerAuthenticationScheme.Federated,
         "sql_authentication" => SqlServerAuthenticationScheme.SqlAuthentication,
         "unknown" => SqlServerAuthenticationScheme.Unknown,
         _ => throw new InvalidDataException("PostgreSQL returned an unknown authentication scheme."),

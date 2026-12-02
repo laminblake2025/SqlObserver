@@ -1,0 +1,207 @@
+name: Linux containers
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.0
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa
+        with:
+          version: 11.19.0
+          run_install: false
+      - name: Restore, audit transitive dependencies and build on Linux
+        run: |
+          dotnet restore SqlObserver.slnx --configfile NuGet.Config --locked-mode -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low -warnaserror
+          dotnet build SqlObserver.slnx -c Release --no-restore
+          python3 tests/container/server-readiness-probe.py dotnet src/SqlObserver.Server/bin/Release/net10.0/SqlObserver.Server.dll
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web audit --prod
+          # Windows exercises the license generator through its trusted Windows PowerShell reader.
+          (cd web && mapfile -t files < <(find tests -maxdepth 1 -name '*.test.mjs' ! -name 'm12-license-generator-contract.test.mjs' | sort) && node --experimental-strip-types --test "${files[@]}")
+      - name: Exercise upstream publication controls
+        run: python3 -B tests/container/test-upstream-publication.py
+      - name: Exercise MCP transport and read-only contracts
+        run: |
+          # Process-tree certification uses Windows job objects and stays in the Windows lane.
+          dotnet test tests/SqlObserver.McpContractTests -c Release --no-build --filter 'FullyQualifiedName!~M12McpProtocolCertificationTests'
+          dotnet test tests/SqlObserver.McpGateway.Tests -c Release --no-build
+          dotnet test tests/SqlObserver.ApiContractTests -c Release --no-build --filter 'FullyQualifiedName~Entra|FullyQualifiedName~AzureMcp'
+      - name: Exercise collector identity, protected credentials and eligibility
+        run: dotnet test tests/SqlObserver.UnitTests -c Release --no-build --filter 'FullyQualifiedName~LinuxCollectorSecurityTests|FullyQualifiedName~BoundLoginDiscoveryTests|FullyQualifiedName~CapabilityProfileContractTests|FullyQualifiedName~CollectorEligibility'
+      - name: Compile Azure infrastructure offline
+        run: az bicep build --file infra/azure/main.bicep --outfile "$RUNNER_TEMP/template.json"
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: src/SqlObserver.Connectivity/go.mod
+          cache-dependency-path: src/SqlObserver.Connectivity/go.sum
+      - name: Verify connector modules and build
+        working-directory: src/SqlObserver.Connectivity
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go mod download
+          go mod verify
+          git diff --exit-code -- go.mod go.sum
+          go build -mod=readonly -o "$RUNNER_TEMP/sqlobserver-connectivity" .
+      - name: Exercise outbound-only connectivity and reconnection
+        env:
+          CONNECTOR_BINARY: ${{ runner.temp }}/sqlobserver-connectivity
+        run: python3 tests/connectivity/test_tunnel.py
+
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify group ownership for ordinary and root-run secret provisioning
+        run: |
+          bash tests/container/configure-secrets-test.sh
+          sudo bash tests/container/configure-secrets-test.sh
+      - name: Run disposable deployment and recovery tests
+        run: bash tests/container/smoke.sh --gateway
+      - name: Verify original vendor image transfer and offline build contexts
+        run: python3 tests/container/vendor-images-test.py
+
+  photon:
+    name: Qualify pinned Photon images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build, run, scan and inventory the four Photon images
+        run: tests/container/photon.sh "$RUNNER_TEMP/photon-evidence"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: photon-image-qualification
+          path: ${{ runner.temp }}/photon-evidence
+          if-no-files-found: warn
+
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: server, project: SqlObserver.Server}
+          - {name: migrate, project: SqlObserver.Server, target: migrate}
+          - {name: collector, project: SqlObserver.Collector}
+          - {name: mcp-gateway, project: SqlObserver.McpGateway}
+          - {name: connectivity, project: SqlObserver.Connectivity}
+    env:
+      IMAGE_NAME: ${{ matrix.name }}
+      PROJECT: ${{ matrix.project }}
+      BUILD_TARGET: ${{ matrix.target }}
+      TRIVY: aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build and inspect release image
+        run: |
+          target=()
+          if [[ -n "$BUILD_TARGET" ]]; then target=(--target "$BUILD_TARGET"); fi
+          mkdir -p "$RUNNER_TEMP/image" evidence
+          builder=(docker build)
+          if [[ "$IMAGE_NAME" != connectivity ]]; then builder=(docker buildx build --load --metadata-file evidence/build.json); fi
+          "${builder[@]}" --platform linux/amd64 "${target[@]}" -f "src/$PROJECT/Dockerfile" -t "sqlobserver/$IMAGE_NAME:$GITHUB_SHA" .
+          if [[ "$IMAGE_NAME" != connectivity ]]; then
+            python3 deploy/docker/vendor-images.py verify-provenance "$IMAGE_NAME" evidence/build.json > evidence/provenance.log 2>&1 || { cat evidence/provenance.log; exit 1; }
+            cat evidence/provenance.log
+          fi
+          user=$(docker inspect -f '{{ .Config.User }}' "sqlobserver/$IMAGE_NAME:$GITHUB_SHA")
+          [[ -n "$user" && "${user%%:*}" != 0 && "${user%%:*}" != root ]]
+          docker save "sqlobserver/$IMAGE_NAME:$GITHUB_SHA" -o "$RUNNER_TEMP/image/release.tar"
+      - name: Generate a CycloneDX SBOM and reject known image vulnerabilities
+        run: |
+          scanner=(docker run --rm -v "$RUNNER_TEMP/image:/input:ro" -v scan-cache:/cache "$TRIVY" image
+            --cache-dir /cache --db-repository ghcr.io/aquasecurity/trivy-db:2 --input /input/release.tar --scanners vuln)
+          "${scanner[@]}" --format cyclonedx > evidence/sbom.cdx.json
+          inventory=()
+          if [[ "$IMAGE_NAME" != connectivity ]]; then inventory=(--list-all-pkgs); fi
+          scan_exit=0
+          "${scanner[@]}" --skip-db-update --format json --exit-code 1 "${inventory[@]}" > evidence/vulnerabilities.json || scan_exit=$?
+          if [[ "$IMAGE_NAME" != connectivity ]]; then
+            python3 tests/container/verify-dotnet-scan.py "$IMAGE_NAME" "sqlobserver/$IMAGE_NAME:$GITHUB_SHA" \
+              evidence/vulnerabilities.json evidence/sbom.cdx.json evidence/coverage.json > evidence/coverage.log 2>&1 || { cat evidence/coverage.log; exit 1; }
+            cat evidence/coverage.log
+            hold_exit=0
+            python3 tests/container/upstream_publication.py evidence/vulnerabilities.json evidence/coverage.json > evidence/upstream-publication.json || hold_exit=$?
+            cat evidence/upstream-publication.json
+            if (( hold_exit != 0 )); then exit "$hold_exit"; fi
+          fi
+          exit "$scan_exit"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ${{ matrix.name }}-scan
+          path: evidence
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: ${{ matrix.name }}-image
+          path: ${{ runner.temp }}/image/release.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  # The usual Windows/browser/PostgreSQL PR checks also gate tagged builds.
+  release-validation:
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/validate.yml
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [images, linux, compose, release-validation]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: container-publication
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: [server, collector, migrate, mcp-gateway, connectivity]
+    env:
+      IMAGE_NAME: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ matrix.image }}-image
+          path: ${{ runner.temp }}/release
+      - name: Publish scanned image with version and commit tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?$ && "$GITHUB_REF_NAME" != *+* ]]
+          docker load -i "$RUNNER_TEMP/release/release.tar"
+          prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sqlobserver/$IMAGE_NAME"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "$GITHUB_SHA" "$GITHUB_REF_NAME"; do
+            docker tag "sqlobserver/$IMAGE_NAME:$GITHUB_SHA" "$prefix:$tag"
+            docker push "$prefix:$tag"
+          done
+          docker inspect -f '{{ join .RepoDigests "\n" }}' "$prefix:$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

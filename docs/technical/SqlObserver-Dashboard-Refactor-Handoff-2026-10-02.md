@@ -2,6 +2,10 @@
 
 This checkpoint implements the dashboard refactor, including the native contracts and persistence needed for cohesive dashboard features. It does **not** complete the full repository review and plan, or every feature in its interface direction. The latest human instruction confines implementation to the dashboard refactor; unrelated collector and runtime redesign remain outside this pass.
 
+## December 2, 2026 platform update
+
+The Servers page now gives a global SecurityAdministrator an audited switch for remote MCP admission and a connection test. Admission starts disabled. The deployed Linux stack serves the compiled dashboard and preserves the Server encryption key ring across container recreation. The project overview records the Compose recovery results, the three open glibc advisories blocking publication, and the outstanding Windows, SQL target and Azure qualifications. [Technical project overview](SqlObserver-Technical-Project-Overview-2026-09-04.md#december-2-2026-update--linux-containers-and-the-azure-mcp-gateway) · [Gateway administration](../deployment/gateway-diagnostics.md) · [Acceptance report](../deployment/container-acceptance.md)
+
 ## Current takeover status: effective Agent DENY and connected fixture qualified — 2026-10-07
 
 The local qualification (local output: `artifacts/dashboard-agent-deny-connected-2026-10-07/local-qualification-v1.json`) passes554 trial contracts,211 SQL gate/receipt contracts, one connected synthetic-source journey and52 synthetic cleanup-fence decisions. The repository regression run passed67 ordinary cases; two isolated-clock fixtures failed setup because the required image setting was omitted, then those exact two passed using the previously qualified image. Every failed attempt is preserved. These are separate groups, not an aggregate unique-test count.

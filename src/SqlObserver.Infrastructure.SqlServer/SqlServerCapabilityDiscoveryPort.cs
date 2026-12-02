@@ -113,6 +113,11 @@ public sealed class SqlServerCapabilityDiscoveryPort : ISqlServerCapabilityDisco
                     SqlServerCapabilityAssetCatalog.CommandTimeoutSeconds,
                     checked((int)Math.Ceiling(request.Timeout.Value.TotalSeconds))));
             ProbeBudget budget = new(SqlServerCapabilityAssetCatalog.MaximumResponseBytes);
+            if (request.ConnectionPolicy.Profile is not null)
+            {
+                BoundLoginProbe evidence = await BoundLoginProbe.ReadAsync(connection, timeout.Token).ConfigureAwait(false);
+                return evidence.CreateProfile(request, GetUtcMicrosecondNow(), GetBoundedDuration(started));
+            }
             BootstrapEvidence bootstrap = await ExecuteBootstrapAsync(
                     connection,
                     commandTimeout,
@@ -302,6 +307,13 @@ public sealed class SqlServerCapabilityDiscoveryPort : ISqlServerCapabilityDisco
                 CapabilityDiscoveryOutcome.TlsValidationFailed,
                 CapabilityDiscoveryReason.CertificateValidationFailed,
                 started);
+        }
+        catch (Exception error) when (request.ConnectionPolicy.Profile is not null && !cancellationToken.IsCancellationRequested &&
+            error is IOException or InvalidOperationException or UnauthorizedAccessException or System.Text.DecoderFallbackException)
+        {
+            // One invalid credential file or changed endpoint must not starve the other due targets.
+            return CreateConnectionFailureProfile(request, CapabilityDiscoveryOutcome.AuthenticationFailed,
+                CapabilityDiscoveryReason.AuthenticationRejected, started);
         }
         catch (TimeoutException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -686,8 +698,10 @@ public sealed class SqlServerCapabilityDiscoveryPort : ISqlServerCapabilityDisco
             request.TargetId,
             request.TargetRevision,
             _assets.Manifest.Id,
-            _assetsV4 is not null ? _assetsV4.ManifestVersion : _assetsV3 is not null ? _assetsV3.ManifestVersion : _assetsV2?.ManifestVersion ?? _assets.Manifest.ManifestVersion.Value,
-            _assetsV4 is not null ? 4 : _assetsV3 is not null ? 3 : _assetsV2 is null ? _assets.Manifest.OutputSchemaVersion.Value : 2,
+            request.ConnectionPolicy.Profile is not null ? BoundLoginDiscovery.Version :
+                _assetsV4 is not null ? _assetsV4.ManifestVersion : _assetsV3 is not null ? _assetsV3.ManifestVersion : _assetsV2?.ManifestVersion ?? _assets.Manifest.ManifestVersion.Value,
+            request.ConnectionPolicy.Profile is not null ? BoundLoginDiscovery.Version :
+                _assetsV4 is not null ? 4 : _assetsV3 is not null ? 3 : _assetsV2 is null ? _assets.Manifest.OutputSchemaVersion.Value : 2,
             serverIdentity: null,
             outcome,
             reason,
@@ -865,7 +879,7 @@ public sealed class SqlServerCapabilityDiscoveryPort : ISqlServerCapabilityDisco
         return new SqlServerVersion(major, minor, build, parsedRevision);
     }
 
-    private static SqlServerEngineEdition ParseEngineEdition(int value)
+    internal static SqlServerEngineEdition ParseEngineEdition(int value)
     {
         return value switch
         {
@@ -891,7 +905,7 @@ public sealed class SqlServerCapabilityDiscoveryPort : ISqlServerCapabilityDisco
             : SqlServerPlatform.Other;
     }
 
-    private static SqlServerAuthenticationScheme ParseAuthenticationScheme(string value)
+    internal static SqlServerAuthenticationScheme ParseAuthenticationScheme(string value)
     {
         if (string.Equals(value, "KERBEROS", StringComparison.OrdinalIgnoreCase))
         {

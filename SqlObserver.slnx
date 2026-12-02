@@ -14,6 +14,7 @@
     <Project Path="src/SqlObserver.Infrastructure.SqlServer/SqlObserver.Infrastructure.SqlServer.csproj" />
     <Project Path="src/SqlObserver.Infrastructure.Windows/SqlObserver.Infrastructure.Windows.csproj" />
     <Project Path="src/SqlObserver.Mcp/SqlObserver.Mcp.csproj" />
+    <Project Path="src/SqlObserver.McpGateway/SqlObserver.McpGateway.csproj" />
     <Project Path="src/SqlObserver.McpStdio/SqlObserver.McpStdio.csproj" />
     <Project Path="src/SqlObserver.Security/SqlObserver.Security.csproj" />
     <Project Path="src/SqlObserver.Observability/SqlObserver.Observability.csproj" />
@@ -25,6 +26,7 @@
     <Project Path="tests/SqlObserver.IntegrationTests.PostgreSql/SqlObserver.IntegrationTests.PostgreSql.csproj" />
     <Project Path="tests/SqlObserver.IntegrationTests.SqlServer/SqlObserver.IntegrationTests.SqlServer.csproj" />
     <Project Path="tests/SqlObserver.McpContractTests/SqlObserver.McpContractTests.csproj" />
+    <Project Path="tests/SqlObserver.McpGateway.Tests/SqlObserver.McpGateway.Tests.csproj" />
     <Project Path="tests/SqlObserver.PerformanceTests/SqlObserver.PerformanceTests.csproj" />
     <Project Path="tests/SqlObserver.ReleaseTests/SqlObserver.ReleaseTests.csproj" />
     <Project Path="tests/SqlObserver.SecurityTests/SqlObserver.SecurityTests.csproj" />
