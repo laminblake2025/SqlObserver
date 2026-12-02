@@ -18,10 +18,11 @@ const IDENTITY_FIELDS = new Set(["dependencies", "libraries", "packages", "targe
 const SAFE_PACKAGE_PATH_FIELDS = new Set(["path", "hashPath"]);
 const EMPTY_INPUT_FIELDS = new Set(["signature", "sha512"]);
 const SENSITIVE_PACKAGE_TERM = /(?:password|credential|private[\s._-]*key|authorization|connection[\s._-]*string|api[\s._-]*key|access[\s._-]*token|refresh[\s._-]*token|client[\s._-]*secret|secret|bearer|cookie)/iu;
+const JWT_BEARER_PACKAGE = /^microsoft\.aspnetcore\.authentication\.jwtbearer(?:\/\d+(?:\.\d+)+|\.\d+(?:\.\d+)+\.nupkg\.sha512)?$/iu;
 const BENIGN_SECURITY_PACKAGE = /^(?:microsoft\.extensions\.configuration\.usersecrets|microsoft\.identitymodel\.jsonwebtokens|microsoft\.identitymodel\.tokens|system\.identitymodel\.tokens\.jwt)(?:[/.][a-z0-9+_.~-]+)*$/iu;
 
 function fail(message) { throw new Error(`m12-sbom: ${message}`); }
-function isSafePackageIdentity(value) { return SAFE_PACKAGE_IDENTITY.test(value) && (value.includes(".") || value.includes("/") || value.startsWith("@")) && !value.split("/").some((part) => !part || part === "." || part === ".." || part.includes(":")) && (!SENSITIVE_PACKAGE_TERM.test(value) || BENIGN_SECURITY_PACKAGE.test(value)); }
+function isSafePackageIdentity(value) { return SAFE_PACKAGE_IDENTITY.test(value) && (value.includes(".") || value.includes("/") || value.startsWith("@")) && !value.split("/").some((part) => !part || part === "." || part === ".." || part.includes(":")) && (!SENSITIVE_PACKAGE_TERM.test(value) || BENIGN_SECURITY_PACKAGE.test(value) || JWT_BEARER_PACKAGE.test(value)); }
 function ordinal(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
 function sha256(value) { return createHash("sha256").update(value).digest("hex"); }
 function stable(value) {

@@ -167,3 +167,9 @@ The 22 runtime-registered collectors, in execution order, are `engine.core`, `da
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing code. Include focused tests, preserve bounded passive monitoring and least-privilege access, and document migration or compatibility effects. Run the canonical validator and report which external environments were exercised.
 
 Do not commit credentials, captured customer diagnostics, build outputs, or dependency caches. Report suspected vulnerabilities through the private process in [SECURITY.md](SECURITY.md).
+
+## Docker deployments and Azure MCP
+
+Use the production Compose configuration to run separate Server, Collector and PostgreSQL services. The Azure MCP gateway can be deployed and upgraded independently. It forwards read-only requests to the authenticated Server endpoint. [Docker guide](docs/deployment/docker.md)
+
+The four default Linux/amd64 images passed the local deployment and recovery tests. Three glibc advisories still block image publication. The technical project overview records the architecture and the acceptance report tracks the evidence for each release gate. [Technical project overview](docs/technical/SqlObserver-Technical-Project-Overview-2026-09-04.md) · [Acceptance report](docs/deployment/container-acceptance.md#azure-linux-runtime-remediation)

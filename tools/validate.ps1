@@ -554,6 +554,7 @@ function Assert-RepositoryShape {
         'SqlObserver.Server',
         'SqlObserver.Collector',
         'SqlObserver.Mcp',
+        'SqlObserver.McpGateway',
         'SqlObserver.McpStdio',
         'SqlObserver.Cli',
         'SqlObserver.Observability'
@@ -572,6 +573,7 @@ function Assert-RepositoryShape {
         'SqlObserver.IntegrationTests.SqlServer',
         'SqlObserver.ApiContractTests',
         'SqlObserver.McpContractTests',
+        'SqlObserver.McpGateway.Tests',
         'SqlObserver.SecurityTests',
         'SqlObserver.PerformanceTests',
         'SqlObserver.EndToEndTests',
@@ -587,14 +589,15 @@ function Assert-RepositoryShape {
 
     $sourceProjects = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'src') -Recurse -Filter '*.csproj' -File)
     $testProjects = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'tests') -Recurse -Filter '*.csproj' -File)
-    if ($sourceProjects.Count -ne 18 -or $testProjects.Count -ne 9) {
-        throw "Expected 18 source and 9 test projects; found $($sourceProjects.Count) source and $($testProjects.Count) test projects."
+    if ($sourceProjects.Count -ne $requiredSourceProjects.Count -or $testProjects.Count -ne $requiredTestProjects.Count) {
+        throw "Expected $($requiredSourceProjects.Count) source and $($requiredTestProjects.Count) test projects; found $($sourceProjects.Count) source and $($testProjects.Count) test projects."
     }
 
     [xml] $solution = Get-Content -LiteralPath $solutionPath -Raw
     $solutionProjects = @($solution.SelectNodes('//Project'))
-    if ($solutionProjects.Count -ne 27) {
-        throw "Expected 27 projects in SqlObserver.slnx, found $($solutionProjects.Count)."
+    $expectedProjectCount = $requiredSourceProjects.Count + $requiredTestProjects.Count
+    if ($solutionProjects.Count -ne $expectedProjectCount) {
+        throw "Expected $expectedProjectCount projects in SqlObserver.slnx, found $($solutionProjects.Count)."
     }
 
     $expectedSolutionProjects = @(
@@ -605,8 +608,8 @@ function Assert-RepositoryShape {
         $solutionProjects | ForEach-Object { $_.GetAttribute('Path').Replace('\', '/') }
     ) | Sort-Object -Unique
     $solutionDifferences = @(Compare-Object $expectedSolutionProjects $actualSolutionProjects)
-    if ($actualSolutionProjects.Count -ne 27 -or $solutionDifferences.Count -ne 0) {
-        throw 'SqlObserver.slnx membership differs from the exact required 18 source and 9 test projects.'
+    if ($actualSolutionProjects.Count -ne $expectedProjectCount -or $solutionDifferences.Count -ne 0) {
+        throw 'SqlObserver.slnx membership differs from the required source and test project lists.'
     }
 
     $buildProperties = Get-Content -LiteralPath (Join-Path $repositoryRoot 'Directory.Build.props') -Raw
@@ -631,12 +634,12 @@ function Assert-RepositoryShape {
 
     $packageLocks = @(
         Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'src') -Recurse -Filter 'packages.lock.json' -File |
-            Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' }
+            Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' }
         Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'tests') -Recurse -Filter 'packages.lock.json' -File |
-            Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' }
+            Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' }
     )
-    if ($packageLocks.Count -ne 27) {
-        throw "Expected one NuGet lock file per project (27), found $($packageLocks.Count)."
+    if ($packageLocks.Count -ne $expectedProjectCount) {
+        throw "Expected one NuGet lock file per project ($expectedProjectCount), found $($packageLocks.Count)."
     }
 
     $allowedPackagesByProject = @{
@@ -649,10 +652,16 @@ function Assert-RepositoryShape {
             'Microsoft.Extensions.Hosting.WindowsServices'
         )
         'SqlObserver.Infrastructure.PostgreSql' = @('Npgsql')
-        'SqlObserver.Infrastructure.SqlServer' = @('Microsoft.Data.SqlClient')
+        'SqlObserver.Infrastructure.SqlServer' = @('Microsoft.Data.SqlClient', 'Microsoft.Data.SqlClient.Extensions.Azure')
         'SqlObserver.Infrastructure.Windows' = @('System.Diagnostics.EventLog', 'System.Security.Cryptography.ProtectedData')
+        'SqlObserver.McpGateway' = @(
+            'Azure.Identity',
+            'Microsoft.AspNetCore.Authentication.JwtBearer'
+        )
         'SqlObserver.Server' = @(
+            'Microsoft.AspNetCore.Authentication.JwtBearer',
             'Microsoft.AspNetCore.Authentication.Negotiate',
+            'Microsoft.AspNetCore.Authentication.OpenIdConnect',
             'Microsoft.Extensions.Hosting.WindowsServices'
         )
         'SqlObserver.Mcp' = @(
@@ -716,7 +725,8 @@ function Assert-RepositoryShape {
         'ADR-0021-canonical-retention-graph.md', 'ADR-0022-overview-latest-status.md',
         'ADR-0023-server-configuration-and-database-option-evidence.md',
         'ADR-0024-incremental-system-health-reader.md', 'ADR-0025-availability-group-replica-evidence.md',
-        'ADR-0026-backup-freshness-and-replica-coverage.md', 'ADR-0027-sql-metric-analytics.md'
+        'ADR-0026-backup-freshness-and-replica-coverage.md', 'ADR-0027-sql-metric-analytics.md',
+        'ADR-0028-linux-containers-and-azure-mcp.md', 'ADR-0029-entra-boundary.md'
     )
     $adrFiles = @(Get-ChildItem -LiteralPath $adrPath -Filter 'ADR-*.md' -File | Sort-Object Name)
     $actualAdrNames = @($adrFiles | ForEach-Object { $_.Name })
@@ -733,7 +743,7 @@ function Assert-RepositoryShape {
 
     $sourceSql = @(
         Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'src') -Recurse -Filter '*.cs' -File |
-            Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' }
+            Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' }
     )
     if ($sourceSql.Count -gt 0) {
         $forbiddenTool = $sourceSql | Select-String -SimpleMatch 'execute_sql'
@@ -1139,7 +1149,7 @@ function Assert-RepositoryShape {
     }
     $expectedCollectorSqlNames = @(
         $expectedM3CollectorSqlNames + $expectedM4CollectorSqlNames + $activeM5CollectorSqlNames + $activeM6CollectorSqlNames + $activeM7CollectorSqlNames + $contentM7CollectorSqlNames + $waitM7CollectorSqlNames + $expectedM9CollectorSqlNames + $expectedM10CollectorSqlNames + $stagedCollectorSqlNames + $additionalCollectorSqlNames + $sqlServer2014CollectorSqlNames + $sqlServer2016CollectorSqlNames
-        'activity.live.v1.sql'
+        'activity.live.v1.sql', 'activity.live.bound-login.v1.sql'
     ) | Sort-Object
     if (($collectorSqlFiles.Name -join '|') -cne ($expectedCollectorSqlNames -join '|')) {
         throw 'Collector SQL must contain exactly the reviewed active and staged assets.'
@@ -1745,15 +1755,27 @@ function Assert-RepositoryShape {
 
     $productionCSharp = @(
         Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'src') -Recurse -Filter '*.cs' -File |
-            Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' }
+            Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' }
     )
-    # ADR-0020 permits forwarding the supplied PostgreSQL password only in the
-    # guarded local bootstrap. This exact assignment is not a SQL Server target
-    # credential; all other matches, including elsewhere in that file, still fail.
-    $developmentBootstrapPath = Join-Path $repositoryRoot 'src/SqlObserver.Infrastructure.PostgreSql/PostgreSqlDevelopmentBootstrap.cs'
+    # Match reviewed runtime bindings exactly. A literal password, certificate
+    # bypass or raw SQL provider error elsewhere on the same line still fails.
+    $approvedTargetBindings = @{
+        'src/SqlObserver.Infrastructure.PostgreSql/PostgreSqlDevelopmentBootstrap.cs' = @('Password = supplied.Password,')
+        'src/SqlObserver.Infrastructure.SqlServer/SqlServerIntegratedConnectionFactory.cs' = @(
+            'builder.UserID = profile.UserId;', 'var password = new SecureString();'
+        )
+        'src/SqlObserver.Domain/Targets/ObservationTarget.cs' = @('SqlPassword = 2,')
+        'src/SqlObserver.Domain/Targets/SqlServerAuthenticationProfile.cs' = @(
+            'public SqlServerAuthenticationProfile(Guid targetId, string host, int tcpPort, SqlServerAuthenticationMode mode, string? userId = null)',
+            'UserId = userId;'
+        )
+    }
     $forbiddenTargetSecurity = @(
-        $productionCSharp | Select-String -Pattern '(?i)TrustServerCertificate\s*=\s*true|User\s*ID\s*=|Password\s*=|SqlException\.Message' |
-            Where-Object { $_.Path -ne $developmentBootstrapPath -or $_.Line -cnotmatch '^\s*Password = supplied\.Password,\s*$' }
+        $productionCSharp | Select-String -Pattern '(?i)TrustServerCertificate\s*=\s*true|User\s*ID\s*=(?!>)|Password\s*=(?!>)|SqlException\.Message' |
+            Where-Object {
+                $relative = [IO.Path]::GetRelativePath($repositoryRoot, $_.Path).Replace('\', '/')
+                $approvedTargetBindings[$relative] -cnotcontains $_.Line.Trim()
+            }
     )
     if ($forbiddenTargetSecurity.Count -ne 0) {
         throw 'Production source contains a target credential, certificate bypass, or raw SQL provider error surface.'
@@ -1921,6 +1943,7 @@ function Assert-RepositoryShape {
         'SqlObserver.IntegrationTests.PostgreSql' = 'external-postgresql'
         'SqlObserver.IntegrationTests.SqlServer' = 'local-sqlserver-lab'
         'SqlObserver.ApiContractTests' = 'local'
+        'SqlObserver.McpGateway.Tests' = 'local'
         'SqlObserver.McpContractTests' = 'local'
         'SqlObserver.SecurityTests' = 'local'
         'SqlObserver.PerformanceTests' = 'local'
@@ -2006,7 +2029,7 @@ function Assert-RepositoryShape {
     $m12ReportsTestPath = Join-Path $repositoryRoot 'tests/SqlObserver.IntegrationTests.PostgreSql/M12ReportsCertificationTests.cs'
     foreach ($m12ReportsPath in @($m12ReportsContractPath, $m12ReportsSchemaPath, $m12ReportsPinPath, $m12ReportsProducerPath, $m12ReportsTestPath)) { if (-not (Test-Path -LiteralPath $m12ReportsPath -PathType Leaf)) { throw 'M12 reports certification asset is missing.' } }
     $m12ReportsContractHash = (Get-FileHash -LiteralPath $m12ReportsContractPath -Algorithm SHA256).Hash.ToLowerInvariant(); $m12ReportsSchemaHash = (Get-FileHash -LiteralPath $m12ReportsSchemaPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($m12ReportsContractHash -cne 'a1c45e9a0b20ae3eae7c3606698f085095d08902634489b8918ebe482ab77208' -or $m12ReportsSchemaHash -cne 'cbb3780fb0833ca4c9b8d633cc72ff45200aac336b5a0790860b12e167a07266') { throw 'M12 reports contract/schema checksum does not match the approved pin.' }
+    if ($m12ReportsContractHash -cne '052f1543137863a4b07396e58bf9cbf3120514a1292ee73e1765a9a436ae646f' -or $m12ReportsSchemaHash -cne 'cbb3780fb0833ca4c9b8d633cc72ff45200aac336b5a0790860b12e167a07266') { throw 'M12 reports contract/schema checksum does not match the approved pin.' }
     if ([IO.File]::ReadAllText($m12ReportsPinPath) -cne "$m12ReportsContractHash  m12-reports-contract.v1.json`n$m12ReportsSchemaHash  m12-reports-contract.v1.schema.json`n") { throw 'M12 reports contract pin is not exact LF-closed.' }
     $m12ReportsSchema = Get-Content -LiteralPath $m12ReportsSchemaPath -Raw | ConvertFrom-Json; $m12ReportsContract = Get-Content -LiteralPath $m12ReportsContractPath -Raw | ConvertFrom-Json
     if ($m12ReportsSchema.additionalProperties -ne $false -or $m12ReportsContract.'$schema' -cne 'm12-reports-contract.v1.schema.json' -or $m12ReportsContract.producerId -cne 'm12-reports-harness') { throw 'M12 reports contract/schema must be closed and self-identifying.' }
@@ -2016,7 +2039,7 @@ function Assert-RepositoryShape {
     'database/migrations/0023_report_expiry_lock_privilege.sql' = '1647cdaa465f1e216a87f8d47c50575ba7fdc5c43198285b8bdc5fa453ad02b0'
     'database/migrations/0024_report_materialization_column_binding.sql' = '8786730998c3e120664a046519796a24afb8851d41fc5689e66b917aacd068a6'
     'database/migrations/0025_report_run_scoped_read.sql' = 'dd397e02f0faa079befc1a9a804fd0b82eceacb9598a12c48cf9c9a98b3d88e6'
-    'database/migrations/checksums.sha256' = '24a16798d5a7556a33147957cadf9939048246ed0c7e1c284257314db2cfaf52'
+    'database/migrations/checksums.sha256' = 'e94a3179aef1bdb659fe856c609dcb5d9dc536dff4418951d41dc6f597e8efb4'
     'src/SqlObserver.Reporting/ReportContracts.cs' = 'f22cb37ebc9fba15fa01d1215e902a38b5e43f02c494585f06bcac0214b89dd0'
     'src/SqlObserver.Reporting/ReportRendering.cs' = '08bba74ded22122a4a08f03dbfd6a254a7b786b352a3c3390a000a64552a824c'
     'src/SqlObserver.Infrastructure.PostgreSql/PostgreSqlReportRepository.cs' = '61e1b6a3f5b66a9583089572ee2ebfe2fb0e7fa08a50ff6c23450441561e7865'
@@ -2035,7 +2058,7 @@ function Assert-RepositoryShape {
         if ($m12ReportsContract.assetPins.$m12ReportsAsset -cne $m12ReportsAssets[$m12ReportsAsset] -or (Get-FileHash -LiteralPath (Join-Path $repositoryRoot $m12ReportsAsset) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $m12ReportsAssets[$m12ReportsAsset]) { throw "M12 reports asset pin mismatch: $m12ReportsAsset" }
     }
     $m12ReportsProducerText = Get-Content -LiteralPath $m12ReportsProducerPath -Raw; $m12ReportsTestText = Get-Content -LiteralPath $m12ReportsTestPath -Raw
-    if ((Get-FileHash -LiteralPath $m12ReportsProducerPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'c9b8b6873c0f4a522bc4959c7a02be180f7fedf2178ed47d2d84ee7c10f9e164') { throw 'M12 reports producer source does not match the approved external execution pin.' }
+    if ((Get-FileHash -LiteralPath $m12ReportsProducerPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne '81d070b30f3ecdcc73b4a7ad82ac5948adf37762530cce219f344695a2099716') { throw 'M12 reports producer source does not match the approved external execution pin.' }
     foreach ($m12ReportsMarker in @('Assert-M12Contract', 'Assert-M12ContractValues', 'ContractOnly', 'ConnectionOnly', 'VerifyFull', 'Assert-ReportsConnection', 'Assert-M12CleanTree', 'Invoke-M12GitStatus', '/t:Rebuild', '--output', 'Remove-M12RawArtifactsDirectory', 'GIT_CONFIG_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_TERMINAL_PROMPT', '--no-optional-locks', 'detailedWindowDays=7', 'trendWindowDays=31', 'm12-reports-harness', 'reports-exports-evidence', 'LiveReleaseReportsExportsRepresentativeVolumeIsBounded', 'LiveReleaseReportContractIsSnapshotScopedAndAudited', 'LiveReleaseExportContractIsInertAndFormulaSafe', 'Read-M12LockedBytes', 'FileMode]::CreateNew', 'FileShare]::None', 'Assert-M12NoDescendants', 'Read-M12ReportsTrx', 'XmlResolver', 'DocumentType', 'Counters', 'expectedCounters', 'TestCount=$trxResult.TestCount', 'testCount-ne$ExpectedTestCount', 'notExecuted=0', 'warning=0', 'Assert-M12ObservedPidsExited', '[IO.Directory]::Move($build,$verify)', '[IO.Directory]::Move($verify,$final)')) { if (-not $m12ReportsProducerText.Contains($m12ReportsMarker, [StringComparison]::Ordinal)) { throw "M12 reports producer is missing invariant: $m12ReportsMarker" } }
     if ($m12ReportsTestText -notmatch '\[Trait\("Category",\s*"RequiresM12ReportsRelease"\)\]' -or $m12ReportsTestText -notmatch 'ReportRenderer\.RenderHtml' -or $m12ReportsTestText -notmatch 'formulaNeutralization') { throw 'M12 reports release tests must be explicit release-only product-path proofs.' }
     $m12ObservabilityContractPath = Join-Path $repositoryRoot 'release/certification/m12-observability-contract.v1.json'
@@ -2045,41 +2068,41 @@ function Assert-RepositoryShape {
     $m12ObservabilityTestPath = Join-Path $repositoryRoot 'tests/SqlObserver.IntegrationTests.PostgreSql/M12ObservabilityCertificationTests.cs'
     foreach ($m12ObservabilityPath in @($m12ObservabilityContractPath, $m12ObservabilitySchemaPath, $m12ObservabilityPinPath, $m12ObservabilityProducerPath, $m12ObservabilityTestPath)) { if (-not (Test-Path -LiteralPath $m12ObservabilityPath -PathType Leaf)) { throw 'M12 observability certification asset is missing.' } }
     $m12ObservabilityContractHash = (Get-FileHash -LiteralPath $m12ObservabilityContractPath -Algorithm SHA256).Hash.ToLowerInvariant(); $m12ObservabilitySchemaHash = (Get-FileHash -LiteralPath $m12ObservabilitySchemaPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($m12ObservabilityContractHash -cne '2592b72e0a810d5b1b54aaef45d389fddb0ab77c08ed534cbdc2933610cbfcba' -or $m12ObservabilitySchemaHash -cne '67bb52221c61df57b463842623f9ccd9f9770d8d7bde78017adc3067ce1b9a58') { throw 'M12 observability contract/schema checksum does not match the approved pin.' }
+    if ($m12ObservabilityContractHash -cne '68da2131971f7072131aeaf1297c00420da4d8148b4424a2d62c6a000b6c9570' -or $m12ObservabilitySchemaHash -cne '67bb52221c61df57b463842623f9ccd9f9770d8d7bde78017adc3067ce1b9a58') { throw 'M12 observability contract/schema checksum does not match the approved pin.' }
     if ([IO.File]::ReadAllText($m12ObservabilityPinPath) -cne "$m12ObservabilityContractHash  m12-observability-contract.v1.json`n$m12ObservabilitySchemaHash  m12-observability-contract.v1.schema.json`n") { throw 'M12 observability contract pin is not exact LF-closed.' }
     $m12ObservabilityContract = Get-Content -LiteralPath $m12ObservabilityContractPath -Raw | ConvertFrom-Json; $m12ObservabilitySchema = Get-Content -LiteralPath $m12ObservabilitySchemaPath -Raw | ConvertFrom-Json
     if ($m12ObservabilitySchema.additionalProperties -ne $false -or $m12ObservabilityContract.'$schema' -cne 'm12-observability-contract.v1.schema.json' -or $m12ObservabilityContract.producerId -cne 'm12-observability-harness' -or $m12ObservabilityContract.artifactKind -cne 'observability-evidence') { throw 'M12 observability contract/schema must be closed and self-identifying.' }
     $m12ObservabilityAssets = [ordered]@{
-        'Directory.Packages.props' = 'bf0b77d6b92b590b7945157a9dd5877a68a0ed1fb6969044c90e732f69ee978a'
+        'Directory.Packages.props' = 'c7ec772dc40c99dd9f0ec2577ea4efefd8ad948397a7150a5b3dfca238a085bf'
         'src/SqlObserver.Observability/SqlObserver.Observability.csproj' = '60576c36aab91800264f4e35c58943fded212a53c029a90171a87e897f0828c5'
-        'src/SqlObserver.Observability/ObservabilityContracts.cs' = '7113bcc81e331cf73417d4538ac713e03b2cee8e23d2294edf123e945f544a21'
+        'src/SqlObserver.Observability/ObservabilityContracts.cs' = 'da11cbab796e0586047f6572d9c2b0524d90020254eb5f43bca8b37eeac09ede'
         'src/SqlObserver.Observability/packages.lock.json' = '9921a06f61fbd419a030273ecc8a58e96cffaf02bcf95e1c07088e62098b2468'
-        'src/SqlObserver.Server/Program.cs' = '35896d1c7e25128d21cc9af9c9154c9466a8aba1982fbf750ffa8a542a21d17e'
+        'src/SqlObserver.Server/Program.cs' = '89ca2692fbd9ea87d1887a13657f2b1140267a6f7171aa9626029dd3be0eb508'
         'src/SqlObserver.Server/ServerServiceRegistration.cs' = '6486f74a42216f3e8686019afe3a74f3cf991a8af8be9c125c955590560e1939'
-        'src/SqlObserver.Server/SqlObserver.Server.csproj' = '168a9680121046f74bc64e2baa9e4313ba4c8279bf3bde89762da30d6385be93'
-        'src/SqlObserver.Server/packages.lock.json' = '63f774474453eae1a14ebcecece996fcb4b8764064f4a47bd1eb01c79ee40f76'
-        'src/SqlObserver.Collector/Program.cs' = 'a267f4428236dc0755ce31dac75576175c0190fe685865fd2cbe468726a76090'
-        'src/SqlObserver.Collector/CollectorServiceRegistration.cs' = '19e9db70878f4744df6f60abb9aa6a628b9e91990ebbb23bef3c48bc572e3424'
+        'src/SqlObserver.Server/SqlObserver.Server.csproj' = '3adcf7b167b8d98e8095116589994906872a3a591ccfd5c08a8a9c9c7ce3a279'
+        'src/SqlObserver.Server/packages.lock.json' = 'b775c13fb6e2ec394170ee0eacb94d9b82ac75c0d686dcff21894f6efba183d9'
+        'src/SqlObserver.Collector/Program.cs' = '4098f1190ecd728af9838ad4095fb98c4bd582ae89e2ba436f5b9735fc9bce27'
+        'src/SqlObserver.Collector/CollectorServiceRegistration.cs' = '2da25418fe01b2f8fc01e9262f5ee90c5fba940fd053177f1bc94aae6fc38b75'
         'src/SqlObserver.Collector/SqlObserver.Collector.csproj' = '0896fbf3a2b5bd0cfa6bf67ad8d89f6b78cb0c2de1dec4a225825fc3714c54d5'
-        'src/SqlObserver.Collector/packages.lock.json' = '4b7c3a47c0f0d00793255f0f83deb8e5842bd041935eebb6c4adfbc32420cfb6'
+        'src/SqlObserver.Collector/packages.lock.json' = '0254eb2ee5682fac61c5846fc37e9df8428a4b0f9af9afcb29076d972028e904'
         'src/SqlObserver.Collectors/CollectorExecutionEngine.cs' = '2d2058a969ac0363d90112a61128c10858d6fdae8e45de1d3a89e247a9863601'
         'src/SqlObserver.Collectors/CollectorScheduler.cs' = 'ce7f7123cc95485a5b1290768bda9fb271e624b45e5fef657919a8a7cc551a12'
         'src/SqlObserver.Infrastructure.PostgreSql/PostgreSqlCollectorDataPlane.cs' = '608f6d0f7e631cb69861b2e664bee733f5d05fd1deedaf302a4277eb983f07a4'
-        'src/SqlObserver.Infrastructure.PostgreSql/PostgreSqlTargetControlPlane.cs' = '5f6cf0dd6df502573a02ac80899f9c12b9115af03d2a30a07b4e5e930926d584'
+        'src/SqlObserver.Infrastructure.PostgreSql/PostgreSqlTargetControlPlane.cs' = '2d1aec61b08bffaef2dc911af5117cc1a64477ad900832a119116d0d28c3c588'
         'src/SqlObserver.Infrastructure.PostgreSql/PostgreSqlCompatibilityPort.cs' = '41ef7ad9222fc32fde5a637fe356e5f17961766762f1fd7bcfdec9e12a0e98be'
         'src/SqlObserver.Infrastructure.PostgreSql/packages.lock.json' = '8e59cdd654f5c8f859219cb3c27a94915981e6dec3dec2f6048af724e22de3ec'
         'tests/SqlObserver.IntegrationTests.PostgreSql/SqlObserver.IntegrationTests.PostgreSql.csproj' = 'e7aa4a9e68a5ccc512ea141c7f34e25cd963c30c41d3be5a6455ee639293d938'
-        'tests/SqlObserver.IntegrationTests.PostgreSql/packages.lock.json' = '59b412c757d337f43d6d0fdb6fca65cd9fec883efc84a059053db7f3dc1ba181'
+        'tests/SqlObserver.IntegrationTests.PostgreSql/packages.lock.json' = 'd8565e4d5dadba11077b396424351dc6d9ab4a88b63baf6307483cb1fef0bb27'
         'tests/SqlObserver.IntegrationTests.PostgreSql/M12ObservabilityCertificationTests.cs' = 'a0c43cf977cd867df8ca68fd2883249f59b18e1f21e7a0ab63af43f9d3e3fe3a'
         'tests/SqlObserver.UnitTests/SqlObserver.UnitTests.csproj' = '6f9c982af8bb9d2cb3613c8725a87a6d66b4fe0d3d22dc2bf117c02022111ebe'
-        'tests/SqlObserver.UnitTests/packages.lock.json' = 'fc26ccf8a577559dc57e64b05c680f658af6c88bc213c7e0391fd0b3d6d6b9db'
+        'tests/SqlObserver.UnitTests/packages.lock.json' = '113d2be7f8c2b2875ce2c4b674eff0747983257516dfd86300337e1a572cdf64'
         'tests/SqlObserver.UnitTests/M12ObservabilityContractTests.cs' = 'abe0e1230b848f22f534020d8795ac41771bbbcc63d9fdf686d67b979502dd5d'
         'release/certification/m12-certification-matrix.v1.json' = '8b87625c2a56ea07b1dfe826201557e54891341803a75f2a77d2296509f07aac'
     }
     if (((@($m12ObservabilityContract.assetPins.PSObject.Properties.Name) -join '|') -cne (@($m12ObservabilityAssets.Keys) -join '|'))) { throw 'M12 observability asset pin inventory is not exact.' }
     foreach ($m12ObservabilityAsset in $m12ObservabilityAssets.Keys) { if ($m12ObservabilityContract.assetPins.$m12ObservabilityAsset -cne $m12ObservabilityAssets[$m12ObservabilityAsset] -or (Get-FileHash -LiteralPath (Join-Path $repositoryRoot $m12ObservabilityAsset) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $m12ObservabilityAssets[$m12ObservabilityAsset]) { throw "M12 observability asset pin mismatch: $m12ObservabilityAsset" } }
     $m12ObservabilityProducerText = Get-Content -LiteralPath $m12ObservabilityProducerPath -Raw; $m12ObservabilityTestText = Get-Content -LiteralPath $m12ObservabilityTestPath -Raw
-    if ((Get-FileHash -LiteralPath $m12ObservabilityProducerPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne '37fa9f79be86bc026a24830d8130c096782fadd691a36d742fa0f5d58fa2b01c') { throw 'M12 observability producer checksum does not match the externally held release pin.' }
+    if ((Get-FileHash -LiteralPath $m12ObservabilityProducerPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'd1a5c37c5d553a322c70d88dccc7627fbe116196c5f07a52a10ffd1b695306d1') { throw 'M12 observability producer checksum does not match the externally held release pin.' }
     $m12ObservabilityRuntimeText = Get-Content -LiteralPath (Join-Path $repositoryRoot 'src/SqlObserver.Observability/ObservabilityContracts.cs') -Raw
     $m12ObservabilityServerRegistrationText = Get-Content -LiteralPath (Join-Path $repositoryRoot 'src/SqlObserver.Server/ServerServiceRegistration.cs') -Raw
     $m12ObservabilityCollectorRegistrationText = Get-Content -LiteralPath (Join-Path $repositoryRoot 'src/SqlObserver.Collector/CollectorServiceRegistration.cs') -Raw
@@ -2099,8 +2122,8 @@ function Assert-RepositoryShape {
     $m12SbomPinPath = Join-Path $repositoryRoot 'release/certification/m12-supply-chain-contract.v1.assets.sha256'
     $m12SbomProducerPath = Join-Path $repositoryRoot 'tools/run-m12-supply-chain-certification.ps1'
     $m12SbomGeneratorPath = Join-Path $repositoryRoot 'tools/generate-m12-sbom.mjs'
-    $m12SbomProducerSha256 = '47aad2cdf6009516ed0a35e0a846b1b4e6172c2b70a70abb852af2db0a56fe4d'
-    $m12SbomAssetManifestSha256 = 'fe0ba1332cc63a3fcc647ccfded4556955e4d364e81bded2fc3825d1397ccbf1'
+    $m12SbomProducerSha256 = '0300ee49f8960e5ef8d6e780f694f10c7e01bc5c9358a6526f863087573e4f68'
+    $m12SbomAssetManifestSha256 = '7b4b9e6b8c64d904f0e5c2b5e8361cd40614296c6aca7dbeee1c080533e493f5'
     foreach ($p in @($m12SbomContractPath,$m12SbomSchemaPath,$m12SbomInputsPath,$m12SbomInputsSchemaPath,$m12SbomSchema,$m12SbomPinPath,$m12SbomProducerPath,$m12SbomGeneratorPath)) { if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw 'M12 SBOM certification asset is missing.' } }
     $m12SbomContract = Get-Content -LiteralPath $m12SbomContractPath -Raw | ConvertFrom-Json
     $m12SbomContractSchema = Get-Content -LiteralPath $m12SbomSchemaPath -Raw | ConvertFrom-Json
@@ -2110,15 +2133,15 @@ function Assert-RepositoryShape {
         'release/certification/m12-supply-chain-contract.v1.json' = 'c3d057f5a572e4a68fa0bdfb4d2ca000e1585f69c1c77f2b28db3aef0c50c152'
         'release/certification/m12-supply-chain-contract.v1.schema.json' = 'd15155d6bf41e6b5e90382595d1f2cb7d4ba30d54db293a6be5673aab4ad135d'
         'release/certification/m12-sbom.v1.schema.json' = '1b50c743245f19202639372f1c94335442a2ab52cf5ab298b36e436f4afe6d62'
-        'release/certification/m12-sbom-inputs.v1.json' = '8c768ec0918c4cb29f91513622bceaeed7dfb86d0965109766bce4b26bc8018b'
+        'release/certification/m12-sbom-inputs.v1.json' = 'c9885df47fcaa30fdd2b7477b56319e427378fd4ceb2ce4b570ee1be6155a887'
         'release/certification/m12-sbom-inputs.v1.schema.json' = 'b01e0d97ca0190d5b814d8254a2079185e8d46792001f3424bfe10c53f0791e8'
         'release/certification/m12-certification-matrix.v1.json' = '8b87625c2a56ea07b1dfe826201557e54891341803a75f2a77d2296509f07aac'
-        'BACKLOG.md' = '0b1eba608b357aeb9efd016e7c688c8d754ed3851ecf070d3967d778f48c667a'
+        'BACKLOG.md' = '0205a5e303854b00de3f2fa799be30dfae69bc1ac11620ac2b3e6b93be2a0586'
         'docs/milestones/M12-reports-installer-release.md' = '8de3b25680aacfef350918d1244c1c4bb3c8c98ab841a7baa71d70f2ab0af383'
         'release/certification/README.md' = '2919035e5332331ede6ca9a33a2f3cdc95792154eda39b1eb25ebe83ed435799'
-        'tests/SqlObserver.ReleaseTests/M12SbomCertificationTests.cs' = '99746d8fd4025ede698ea84c3a259218db82ccad889c81dd474a6474cc6cf734'
-        'tools/generate-m12-sbom.mjs' = 'ea8887aa4b6ef4c04be0cb4e7e120d2ce67bfe8e967b3b0267a895d2d3de8614'
-        'web/tests/m12-sbom-generator-contract.test.mjs' = '1a75390422b14b00dfcbbca0401b0a82bfa5874447b84384a2a9dc003fbc55b1'
+        'tests/SqlObserver.ReleaseTests/M12SbomCertificationTests.cs' = 'b856e1eaf00d87d8a0df229c439b186d38cd7517ef9b0d5ded3d9c5ed7d84e00'
+        'tools/generate-m12-sbom.mjs' = 'cdac84345f2791e1d457838851dfe5aacd097d6d32ad4dba69e70f2e0606249f'
+        'web/tests/m12-sbom-generator-contract.test.mjs' = '247c70dc0b541d5baeb604c419a171c7dc8ab428c913a053a6647b09b7f35c4e'
         'web/contracts/web-asset-manifest.v1.schema.json' = '1f1e5b785dde79c492773f7298074fbf4668a1cebe75764cecdf97983fed682a'
         'web/tools/web-asset-manifest.mjs' = '2fd70c625aff7f5cb77422f1efef3cc674061f91a57e1a93853938f52bf42bf0'
         'release/certification/m12-provenance-contract.v1.json' = 'c7d4c9e5dd56adfa61ec5e871e2f7759936b555001504bcd49c2a540c3a12c40'
@@ -2165,14 +2188,14 @@ function Assert-RepositoryShape {
         'release/certification/m12-license-contract.v1.json' = '019fb05b5bfff8b55947601bbd1dc9e180af5e507136a7da4ce92d39a3196b93'
         'release/certification/m12-license-contract.v1.schema.json' = '94c3c06975ce2a21bf29105cbb2a3b64a5ca0014d6fb082d6f59025eb0bd0390'
         'release/certification/m12-license-evidence.v1.schema.json' = '6c3afae66b9651e0fbae67c95c13df5d5c8adaa0cbbdd7e39374fba1750e6361'
-        'tools/generate-m12-license-evidence.mjs' = 'c0442ca8796f142501acf275a9617bade204dd0e0734a7c476b83b13dce540bc'
+        'tools/generate-m12-license-evidence.mjs' = 'fddc3de2f880f3aa173cf3db57d27bdbe44b70b2826e5ff8f2d2af53d2419a66'
         'web/tests/m12-license-generator-contract.test.mjs' = '174f3ed497010e5441a1a326588e612e6ad81b3080d6aad4fe73f0c044adcf8d'
         'tests/SqlObserver.ReleaseTests/M12LicenseCertificationTests.cs' = '76f056fe0a543e2ea9b7528db1bc14c2f2662946912661bc1b54a0788f9bdd08'
     }
     $m12LicensePinPath = Join-Path $repositoryRoot 'release/certification/m12-license-contract.v1.assets.sha256'; if (-not (Test-Path -LiteralPath $m12LicensePinPath -PathType Leaf)) { throw 'M12 license certification asset is missing.' }
     foreach ($asset in $m12LicenseAssets.Keys) { if ((Get-FileHash -LiteralPath (Join-Path $repositoryRoot $asset) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $m12LicenseAssets[$asset]) { throw "M12 license asset checksum mismatch: $asset" } }
     $m12LicensePinText = [IO.File]::ReadAllText($m12LicensePinPath); $m12LicenseExpectedPin = (($m12LicenseAssets.Keys | ForEach-Object { "$($m12LicenseAssets[$_])  $_" }) -join "`n") + "`n"; if ($m12LicensePinText -cne $m12LicenseExpectedPin) { throw 'M12 license contract asset pin is not exact LF-closed.' }
-    if ((Get-FileHash -LiteralPath $m12LicensePinPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'c3aef3256aee2332534f023242300d377aec66361b99b3385b34efd3084c1a57') { throw 'M12 license asset manifest checksum mismatch.' }
+    if ((Get-FileHash -LiteralPath $m12LicensePinPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'b36b8030cbb034b69e5c114abb7012a647eb92b737f5c7ce26726278e364d462') { throw 'M12 license asset manifest checksum mismatch.' }
     $m12LicenseContract = Get-Content -LiteralPath (Join-Path $repositoryRoot 'release/certification/m12-license-contract.v1.json') -Raw | ConvertFrom-Json; $m12LicenseSchema = Get-Content -LiteralPath (Join-Path $repositoryRoot 'release/certification/m12-license-contract.v1.schema.json') -Raw | ConvertFrom-Json; $m12LicenseEvidenceSchema = Get-Content -LiteralPath (Join-Path $repositoryRoot 'release/certification/m12-license-evidence.v1.schema.json') -Raw | ConvertFrom-Json
     if ($m12LicenseContract.'$schema' -cne 'm12-license-contract.v1.schema.json' -or $m12LicenseContract.contractId -cne 'sqlobserver-m12-licenses' -or $m12LicenseContract.producerId -cne 'm12-supply-chain-harness' -or $m12LicenseContract.artifactKind -cne 'supply-chain-evidence' -or $m12LicenseContract.caseId -cne 'm12-licenses' -or (@($m12LicenseContract.requiredFacts) -join '|') -cne 'os|architecture|licenses' -or $m12LicenseContract.factPredicates.licenses -ne $true -or (@($m12LicenseContract.outputFiles) -join '|') -cne 'm12-licenses.json|m12-licenses-test-evidence.json|m12-licenses-provenance.json' -or (@($m12LicenseContract.licensePolicy.allowedSpdx) -join '|') -cne 'Apache-2.0|MIT|PostgreSQL' -or $m12LicenseContract.bounds.components -ne 4096 -or $m12LicenseSchema.additionalProperties -ne $false -or $m12LicenseEvidenceSchema.additionalProperties -ne $false) { throw 'M12 license contract is not the approved closed shape.' }
     $m12LicenseCase = @($m12SbomLane[0].cases | Where-Object { $_.caseId -ceq 'm12-licenses' }); if ($m12LicenseCase.Count -ne 1 -or $m12LicenseCase[0].producerId -cne 'm12-supply-chain-harness' -or $m12LicenseCase[0].implementationStatus -cne 'pending' -or $m12LicenseCase[0].environment.factPredicates.licenses -ne $true) { throw 'M12 license lane must remain pending and exact.' }
@@ -2183,11 +2206,11 @@ function Assert-RepositoryShape {
         'release/certification/m12-vulnerability-scan-contract.v1.json' = 'a706e3dd8eb50f3db41746644c85d5fc6866d977c88a44a4be502dcc38120b53'
         'release/certification/m12-vulnerability-scan-contract.v1.schema.json' = '3aef7a3362dfdc7a503b09bc7cb5995f7eec647c0fe4a3498aa5bca697a3b2e1'
         'release/certification/m12-vulnerability-scan-evidence.v1.schema.json' = '52feab8195f4b0deb0beb4db1d6200289a0816868c5ad75cfc5742ae4cb5fe8f'
-        'tools/generate-m12-vulnerability-scan-evidence.mjs' = '27fee3c11e25a32c0eafcbab0358bd41077457abc90f06a78dec7764de4e287b'
+        'tools/generate-m12-vulnerability-scan-evidence.mjs' = '826c3460ee85f375b2ebde5a7d03711f80873f7523b2c91004a833cac237e322'
         'web/tests/m12-vulnerability-scan-generator-contract.test.mjs' = '41ba7b969af235c8b0c8b1ef5f8cd6cc26315a73a15946f7784f6d8015c21375'
         'tests/SqlObserver.ReleaseTests/M12VulnerabilityCertificationTests.cs' = '56545c0435608cb33bb59acaf4c2e5cb50668a999f0c1fbfc7b71a7193680fd3'
     }
-    $m12VulnerabilityPinPath = Join-Path $repositoryRoot 'release/certification/m12-vulnerability-scan-contract.v1.assets.sha256'; if ((Get-FileHash -LiteralPath $m12VulnerabilityPinPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'da654c8aede4876ae2d91276e08b6a67769ce58d00beb5e22f97c84743c229b5') { throw 'M12 vulnerability asset manifest checksum mismatch.' }; foreach ($asset in $m12VulnerabilityAssets.GetEnumerator()) { $assetPath = Join-Path $repositoryRoot $asset.Key; if (-not (Test-Path -LiteralPath $assetPath -PathType Leaf) -or (Get-FileHash -LiteralPath $assetPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $asset.Value) { throw "M12 vulnerability certification asset pin mismatch: $($asset.Key)" } }
+    $m12VulnerabilityPinPath = Join-Path $repositoryRoot 'release/certification/m12-vulnerability-scan-contract.v1.assets.sha256'; if ((Get-FileHash -LiteralPath $m12VulnerabilityPinPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'c875393f3eba7b68d1f04c40c8537df20efba919acf9c87225ef362d786de2c7') { throw 'M12 vulnerability asset manifest checksum mismatch.' }; foreach ($asset in $m12VulnerabilityAssets.GetEnumerator()) { $assetPath = Join-Path $repositoryRoot $asset.Key; if (-not (Test-Path -LiteralPath $assetPath -PathType Leaf) -or (Get-FileHash -LiteralPath $assetPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $asset.Value) { throw "M12 vulnerability certification asset pin mismatch: $($asset.Key)" } }
     $m12VulnerabilityContractText = Get-Content -LiteralPath (Join-Path $repositoryRoot 'release/certification/m12-vulnerability-scan-contract.v1.json') -Raw; foreach ($marker in @('m12-vulnerability-scan','10.0.203','22.22.0','11.19.0','reject-all','registryErrors','unfixable')) { if (-not $m12VulnerabilityContractText.Contains($marker, [StringComparison]::Ordinal)) { throw "M12 vulnerability contract is missing exact marker: $marker" } }
     $m12VulnerabilityTestText = Get-Content -LiteralPath (Join-Path $repositoryRoot 'tests/SqlObserver.ReleaseTests/M12VulnerabilityCertificationTests.cs') -Raw; foreach ($marker in @('RequiresM12SupplyChainRelease','LiveReleaseVulnerabilityScanIsCleanDeterministicAndSbomBound','FileMode.CreateNew','SQLOBSERVER_M12_VULNERABILITY_EVIDENCE_PATH','SQLOBSERVER_M12_VULNERABILITY_SECOND_PATH')) { if (-not $m12VulnerabilityTestText.Contains($marker, [StringComparison]::Ordinal)) { throw "M12 vulnerability test is missing invariant: $marker" } }
     $m12ProvenanceAssets = @{
@@ -2473,6 +2496,7 @@ $testProjectsToRun = @(
         'tests/SqlObserver.PerformanceTests/SqlObserver.PerformanceTests.csproj',
         'tests/SqlObserver.EndToEndTests/SqlObserver.EndToEndTests.csproj',
         'tests/SqlObserver.McpContractTests/SqlObserver.McpContractTests.csproj',
+        'tests/SqlObserver.McpGateway.Tests/SqlObserver.McpGateway.Tests.csproj',
         'tests/SqlObserver.ReleaseTests/SqlObserver.ReleaseTests.csproj'
     )
 foreach ($testProject in $testProjectsToRun) {
@@ -2504,6 +2528,9 @@ foreach ($testProject in $testProjectsToRun) {
     }
     if ($testProject -like '*SqlObserver.IntegrationTests.SqlServer.csproj') {
         # AG qualification requires an explicit trusted primary/secondary pair.
+        if ([string]::IsNullOrWhiteSpace($env:SQLOBSERVER_TARGET_QUALIFICATION_FILE)) {
+            $filter = if ([string]::IsNullOrWhiteSpace($filter)) { 'Category!=RequiresTargetAuthenticationQualification' } else { "($filter)&Category!=RequiresTargetAuthenticationQualification" }
+        }
         $filter = if ([string]::IsNullOrWhiteSpace($filter)) { 'Category!=RequiresAvailabilityGroup' } else { "($filter)&Category!=RequiresAvailabilityGroup" }
         # Paired CPU qualification runs co-located with SQL under its own
         # monitoring identity and independently provisioned host binding.

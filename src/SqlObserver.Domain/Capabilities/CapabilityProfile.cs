@@ -320,6 +320,7 @@ public enum SqlServerAuthenticationScheme
     Kerberos = 1,
     Ntlm = 2,
     SqlAuthentication = 3,
+    Federated = 5,
     Unknown = 4,
 }
 
@@ -396,7 +397,7 @@ public sealed class CapabilityProfile
             serverIdentity,
             authenticationScheme,
             transportEncrypted,
-            isSysAdmin);
+            isSysAdmin, collectorId.Value == "capability.connection" && collectorManifestVersion == BoundLoginDiscovery.Version && outputSchemaVersion == BoundLoginDiscovery.Version);
         CapabilityEvidence[] capabilityCopy = CopyCapabilities(capabilities);
         PermissionEvidence[] permissionCopy = CopyPermissions(permissions);
 
@@ -540,7 +541,7 @@ public sealed class CapabilityProfile
         SqlServerIdentity? serverIdentity,
         SqlServerAuthenticationScheme authenticationScheme,
         bool transportEncrypted,
-        bool isSysAdmin)
+        bool isSysAdmin, bool boundLoginContract)
     {
         if (!Enum.IsDefined(outcome))
         {
@@ -606,13 +607,15 @@ public sealed class CapabilityProfile
             SqlServerAuthenticationScheme.Kerberos or
             SqlServerAuthenticationScheme.Ntlm;
 
+        bool alternateScheme = boundLoginContract && authenticationScheme is
+            SqlServerAuthenticationScheme.SqlAuthentication or SqlServerAuthenticationScheme.Federated;
         if (outcome == CapabilityDiscoveryOutcome.SecurityPolicyRejected)
         {
             bool rejectionMatchesEvidence = reason switch
             {
                 CapabilityDiscoveryReason.ExcessivePrivilege => isSysAdmin,
                 CapabilityDiscoveryReason.TransportNotEncrypted => !transportEncrypted,
-                CapabilityDiscoveryReason.AuthenticationSchemeMismatch => !usesWindowsIntegratedAuthentication,
+                CapabilityDiscoveryReason.AuthenticationSchemeMismatch => boundLoginContract || !usesWindowsIntegratedAuthentication,
                 _ => false,
             };
 
@@ -622,7 +625,7 @@ public sealed class CapabilityProfile
             }
         }
         else if (identityRequired &&
-                 (!usesWindowsIntegratedAuthentication || !transportEncrypted || isSysAdmin))
+                 (!(boundLoginContract ? alternateScheme : usesWindowsIntegratedAuthentication) || !transportEncrypted || isSysAdmin))
         {
             throw new ArgumentException(
                 "A connected profile with unsafe authentication, transport, or sysadmin evidence must be security-policy rejected.");
@@ -634,7 +637,7 @@ public sealed class CapabilityProfile
         }
 
         else if (outcome == CapabilityDiscoveryOutcome.Supported &&
-                 authenticationScheme != SqlServerAuthenticationScheme.Kerberos)
+                 !alternateScheme && authenticationScheme != SqlServerAuthenticationScheme.Kerberos)
         {
             throw new ArgumentException("A supported profile requires Kerberos authentication evidence.");
         }

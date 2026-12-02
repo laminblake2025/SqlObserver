@@ -1,0 +1,42 @@
+{
+  "collectorId": "activity.live.bound-login",
+  "collectorVersion": 1,
+  "discoveryVersion": 5,
+  "outputSchemaVersion": 1,
+  "operationalMode": "passive",
+  "supportedMajors": [
+    13,
+    14,
+    15,
+    16,
+    17
+  ],
+  "platforms": [
+    "Windows"
+  ],
+  "engineEditions": [
+    2,
+    3,
+    4,
+    8
+  ],
+  "authentication": [
+    "SqlPassword",
+    "EntraManagedIdentity",
+    "EntraWorkloadIdentity"
+  ],
+  "requireValidatedTls": true,
+  "requireNonSysAdmin": true,
+  "permissionsByMajor": {
+    "13-15": "server.view-state",
+    "16-17": "server.view-performance-state"
+  },
+  "cadenceSeconds": 10,
+  "executionTimeoutSeconds": 5,
+  "maximumActivityRows": 512,
+  "fallback": "unsupported",
+  "queries": {
+    "activity.live.bound-login.v1.sql": "11cf12d36ab3ff6bea7bd200403c31ecf58dce148019606912e2effe117c0a4d",
+    "activity.live.v1.sql": "00ea4f8a651e1b6a8fab38f3578f205c4927a82ef133785318d7d5558c51e0d3"
+  }
+}

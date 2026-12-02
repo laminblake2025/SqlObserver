@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -15,8 +16,11 @@ public sealed class McpHttpAuditBoundaryMiddleware
 {
     public const string HandledItemKey = "SqlObserver.Mcp.AuditHandled";
     public const string BoundaryActiveItemKey = "SqlObserver.Mcp.AuditBoundaryActive";
+    public const string OutcomeItemKey = "SqlObserver.Mcp.InvocationOutcome";
     public const string PendingAuditItemKey = "SqlObserver.Mcp.PendingAudit";
     private const int MaximumRequestBytes = 65_536;
+    private static readonly ActivitySource Activities = new("SqlObserver.Mcp");
+    private static readonly object CorrelationKey = new();
     private readonly RequestDelegate _next;
 
     public McpHttpAuditBoundaryMiddleware(RequestDelegate next) => _next = next ?? throw new ArgumentNullException(nameof(next));
@@ -24,12 +28,16 @@ public sealed class McpHttpAuditBoundaryMiddleware
     public async Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (!string.Equals(context.Request.Path.Value, "/mcp", StringComparison.OrdinalIgnoreCase) || !HttpMethods.IsPost(context.Request.Method))
+        if (!context.Request.Path.StartsWithSegments("/mcp", StringComparison.OrdinalIgnoreCase, out PathString remaining)
+            || remaining.HasValue && remaining != "/" || !HttpMethods.IsPost(context.Request.Method))
         {
             await _next(context).ConfigureAwait(false);
             return;
         }
 
+        using Activity? trace = Activities.StartActivity("MCP server request", ActivityKind.Server);
+        AuditCorrelationId correlation = Correlation(context);
+        trace?.SetTag("sqlobserver.correlation.id", correlation.Value.ToString("D"));
         ProtocolMetadata metadata;
         Exception? metadataFailure = null;
         try { metadata = await ReadMetadataAsync(context.Request, context.RequestAborted).ConfigureAwait(false); }
@@ -149,7 +157,13 @@ public sealed class McpHttpAuditBoundaryMiddleware
 
             await CopyResponseAsync(captured, originalBody, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { context.Response.Body = originalBody; }
+        finally
+        {
+            trace?.SetTag("http.response.status_code", context.Response.StatusCode);
+            if (context.Items.TryGetValue(OutcomeItemKey, out object? outcome) && outcome is McpInvocationOutcome terminal)
+                trace?.SetTag("sqlobserver.mcp.outcome", terminal.ToString());
+            context.Response.Body = originalBody;
+        }
     }
 
     private static async ValueTask<ProtocolMetadata> ReadMetadataAsync(HttpRequest request, CancellationToken cancellationToken)
@@ -276,7 +290,6 @@ public sealed class McpHttpAuditBoundaryMiddleware
 
     private static async ValueTask AppendAsync(HttpContext context, ProtocolMetadata metadata, McpInvocationOutcome outcome, McpInvocationAuditReason reason)
     {
-        IMcpInvocationAuditService audit = context.RequestServices.GetRequiredService<IMcpInvocationAuditService>();
         string actor = context.User.FindFirstValue(ClaimTypes.PrimarySid) ?? context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous";
         if (actor.Length is 0 or > McpClientIdentifier.MaximumLength) actor = "authenticated";
         McpClientIdentifier client;
@@ -290,9 +303,9 @@ public sealed class McpHttpAuditBoundaryMiddleware
                 : McpAuthorizationResult.NotApplicable;
         var record = new McpInvocationAuditRecord(
             Guid.NewGuid(), client, new McpToolName(tool), new McpActionName("mcp.tool." + tool), authorization,
-            outcome, reason, new AuditCorrelationId(Guid.NewGuid()), McpParameterCanonicalizer.Digest(metadata.Parameters),
+            outcome, reason, Correlation(context), McpParameterCanonicalizer.Digest(metadata.Parameters),
             TimeSpan.Zero, 0, metadata.TargetId.HasValue ? new MonitoredInstanceId(metadata.TargetId.Value) : null, metadata.IncidentId);
-        await audit.AppendTerminalAsync(record).ConfigureAwait(false);
+        await AppendRecordAsync(context, record).ConfigureAwait(false);
     }
 
     private static ValueTask AppendPendingAsync(HttpContext context, McpPendingAudit pending, (McpInvocationOutcome Outcome, McpInvocationAuditReason Reason) classification, long responseBytes) =>
@@ -304,7 +317,7 @@ public sealed class McpHttpAuditBoundaryMiddleware
             AuthorizationFor(classification.Outcome),
             classification.Outcome,
             classification.Reason,
-            new AuditCorrelationId(Guid.NewGuid()),
+            Correlation(context),
             pending.ParameterDigest,
             pending.Duration,
             classification.Outcome == McpInvocationOutcome.Succeeded ? responseBytes : 0,
@@ -315,6 +328,19 @@ public sealed class McpHttpAuditBoundaryMiddleware
     {
         IMcpInvocationAuditService audit = context.RequestServices.GetRequiredService<IMcpInvocationAuditService>();
         await audit.AppendTerminalAsync(record).ConfigureAwait(false);
+        context.Items[OutcomeItemKey] = record.Outcome;
+    }
+
+    internal static AuditCorrelationId Correlation(HttpContext? context)
+    {
+        if (context is null) return new AuditCorrelationId(Guid.NewGuid());
+        if (context.Items.TryGetValue(CorrelationKey, out object? value) && value is AuditCorrelationId existing)
+            return existing;
+        Guid id = context.Request.Headers.TryGetValue("X-Correlation-ID", out var header) &&
+            header.Count == 1 && Guid.TryParseExact(header[0], "D", out Guid parsed) && parsed != Guid.Empty ? parsed : Guid.NewGuid();
+        var correlation = new AuditCorrelationId(id);
+        context.Items[CorrelationKey] = correlation;
+        return correlation;
     }
 
     private static McpClientIdentifier CreateClientIdentifier(string actor)

@@ -22,8 +22,17 @@ public sealed class QuerySensitiveContentProtector : IQuerySensitiveContentProte
     private readonly string keyId = "unavailable";
     private bool disposed;
 
-    public QuerySensitiveContentProtector(string? protectedKeyPath)
+    public QuerySensitiveContentProtector(string? protectedKeyPath, string? mountedKeyPath = null)
     {
+        if (!string.IsNullOrWhiteSpace(mountedKeyPath))
+        {
+            if (protectedKeyPath is not null || !OperatingSystem.IsLinux())
+                throw new InvalidOperationException("Mounted payload keys require Linux and a single key source.");
+            key = MountedProtectionKey.Read(mountedKeyPath);
+            keyId = Convert.ToHexString(SHA256.HashData(key))[..32];
+            fingerprintKey = HMACSHA256.HashData(key, "SqlObserver.query-content.fingerprint-key.v1"u8);
+            return;
+        }
         if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(protectedKeyPath)) return;
         try
         {

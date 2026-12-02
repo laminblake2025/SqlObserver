@@ -453,6 +453,40 @@ public sealed class M3RepositoryIntegrationTests
         Assert.Contains(expiredByRepositoryClock.Targets, item => item.TargetId == forwardClockTargetId);
     }
 
+    [Theory]
+    [InlineData(SqlServerAuthenticationScheme.SqlAuthentication)]
+    [InlineData(SqlServerAuthenticationScheme.Federated)]
+    public async Task BoundLoginProfileActivatesNewTargetForLeasedLiveSampling(SqlServerAuthenticationScheme scheme)
+    {
+        await using RepositoryTestDatabase database = await CreateMigratedDatabaseAsync();
+        await using var server = database.CreateServerDataSource();
+        await using var worker = database.CreateCollectorDataSource();
+        var targets = new PostgreSqlObservationTargetPort(server);
+        var capabilities = new PostgreSqlCapabilityProfilePort(worker);
+        MonitoredInstanceId id = new(Guid.NewGuid());
+        var registration = CreateRegistration(id, "m3.bound.target", "Bound login target");
+        var registered = await targets.RegisterAsync(new(registration, CreateAudit(id, AdministrativeAuditAction.RegisterObservationTarget), DefaultTimeout), default);
+        ObservationTarget target = Assert.IsType<ObservationTarget>(registered.Target);
+        var lease = await new PostgreSqlWorkerLeasePort(worker).AcquireAsync(new(new WorkerLeaseKey("collector/capability.connection"),
+            new WorkerExecutionId(Guid.NewGuid()), LeaseDuration, DefaultTimeout), default);
+        var old = CreateProfile(id, target.Revision);
+        var profile = new CapabilityProfile(id, target.Revision, new CollectorId("capability.connection"), 5, 5, old.ServerIdentity,
+            CapabilityDiscoveryOutcome.Supported, CapabilityDiscoveryReason.Verified, scheme, true, false,
+            [new CapabilityEvidence(new CapabilityId(BoundLoginDiscovery.Capability), CapabilityAvailability.Available, CapabilityEvidenceReason.Verified)],
+            [new PermissionEvidence(new SqlServerPermissionId(BoundLoginDiscovery.Permission(old.ServerIdentity!.Version.Major)),
+                PermissionEvidenceScope.Server, PermissionEvidenceOutcome.Granted)],
+            old.DiscoveryDuration, old.EvidenceBytes, old.CheckedAtUtc, old.ValidUntilUtc);
+        var recorded = await capabilities.RecordAsync(new(profile, lease.Lease!.Identity,
+            CreateAudit(id, AdministrativeAuditAction.RecordCapabilityProfile), DefaultTimeout), default);
+        Assert.Equal(CapabilityProfileRecordStatus.Recorded, recorded.Status);
+        Assert.Equal(scheme, (await capabilities.GetLatestAsync(new(id, DefaultTimeout), default))?.AuthenticationScheme);
+        var live = new PostgreSqlLiveActivityRepository(worker);
+        var due = Assert.Single(await live.TargetsAsync(default));
+        Assert.Equal(id.Value, due.Id);
+        Assert.Equal(LeaseAcquisitionStatus.Acquired,
+            (await live.ClaimAsync(due, new WorkerExecutionId(Guid.NewGuid()), LeaseDuration, default)).Status);
+    }
+
     private async Task<RepositoryTestDatabase> CreateMigratedDatabaseAsync()
     {
         RepositoryTestDatabase database = await _fixture.CreateDatabaseAsync();

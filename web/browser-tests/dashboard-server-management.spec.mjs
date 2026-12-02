@@ -246,3 +246,56 @@ for (const width of [320, 390, 768, 1440]) test(`server settings workspace prese
   await page.screenshot({ path: resolve(directory, `settings-workspace-${width}.png`), fullPage: true });
   await assertScope(page); expect(contexts.get(page).mutations).toHaveLength(0);
 });
+
+test('security administrator tests the configured gateway and changes remote access using its current revision', async ({ page }) => {
+  const endpoint = '/api/v1/integrations/azure-mcp';
+  const status = {
+    configured: true, deploymentAllows: true, admission: { enabled: false, revision: 3 },
+    gatewayEndpoint: 'https://gateway.example.test/mcp', connectivity: 'private', health: 'untested',
+    lastSuccessfulProbe: null, lastSuccessfulRequest: null, gatewayVersion: null,
+    certificateExpires: null, verifiedRequests: 0, failedRequests: 0,
+  };
+  let writes = 0, probes = 0;
+  await page.route('**/api/v1/me*', route => {
+    const targetId = new URL(route.request().url()).searchParams.get('targetId');
+    const roles = ['SecurityAdministrator', 'Viewer'];
+    return json(route, { active: true, grantedRoles: roles, allTargetRoles: roles, targetRoles: targetId ? roles : [], targetId });
+  });
+  await page.route('**/api/v1/integrations/azure-mcp**', async route => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && path === endpoint) return json(route, status);
+    if (request.method() === 'POST' && path === endpoint + '/test') {
+      probes++;
+      status.health = 'ready';
+      return json(route, status);
+    }
+    if (request.method() === 'PUT' && path === endpoint + '/admission') {
+      const next = request.postDataJSON();
+      expect(next).toEqual({ enabled: !status.admission.enabled, expectedRevision: status.admission.revision });
+      writes++;
+      if (writes === 2) { status.admission.revision++; return json(route, {}, 409); }
+      status.admission = { enabled: next.enabled, revision: status.admission.revision + 1 };
+      return route.fulfill({ status: 204 });
+    }
+    throw new Error('Unexpected gateway request');
+  });
+  await page.goto(href(alpha, false));
+  await page.getByText('Azure MCP integration', { exact: true }).click();
+  await expect(page.getByText(status.gatewayEndpoint)).toBeVisible();
+  await expect(page.getByText('Awaiting verified traffic')).toBeVisible();
+  await page.getByRole('button', { name: 'Test gateway connection' }).click();
+  await expect(page.getByText('ready', { exact: true })).toBeVisible();
+  expect(probes).toBe(1);
+  await page.getByRole('button', { name: 'Enable remote MCP access' }).click();
+  await expect(page.getByText('Remote MCP access: Enabled')).toBeVisible();
+  await page.getByRole('button', { name: 'Disable remote MCP access' }).click();
+  await expect(page.getByText('Another administrator changed gateway access. Review the current setting.')).toBeVisible();
+  await page.getByRole('button', { name: 'Disable remote MCP access' }).click();
+  await expect(page.getByText('Remote MCP access: Disabled')).toBeVisible();
+  expect(writes).toBe(3);
+});
+
+test('target administrators cannot see deployment-wide Azure MCP controls', async ({ page }) => {
+  await open(page);
+  await expect(page.getByText('Azure MCP integration', { exact: true })).toHaveCount(0);
+});

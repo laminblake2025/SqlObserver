@@ -44,6 +44,7 @@ public sealed partial class CollectionWorker : BackgroundService
     {
         long lastReconcileTimestamp = 0;
         bool catalogReady = false;
+        int consecutiveReconcileFailures = 0;
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -53,6 +54,7 @@ public sealed partial class CollectionWorker : BackgroundService
                 {
                     catalogReady = await ReconcileCatalogSafelyAsync(stoppingToken).ConfigureAwait(false);
                     lastReconcileTimestamp = _timeProvider.GetTimestamp();
+                    consecutiveReconcileFailures = catalogReady ? 0 : Math.Min(consecutiveReconcileFailures + 1, 6);
                 }
 
                 int dispatched = catalogReady
@@ -60,6 +62,13 @@ public sealed partial class CollectionWorker : BackgroundService
                     : 0;
                 TimeSpan delay = dispatched > 0 || _scheduler.ActiveDispatchCount > 0
                     ? ActiveCycleDelay : IdleCycleDelay;
+                if (!catalogReady)
+                {
+                    // Retry the next lease-protected cycle with bounded, jittered backoff.
+                    // Never replay a partially committed dispatch.
+                    delay = TimeSpan.FromSeconds(Math.Min(30, 1 << (consecutiveReconcileFailures - 1)))
+                        + TimeSpan.FromMilliseconds(Random.Shared.Next(0, 500));
+                }
                 await Task.Delay(delay, _timeProvider, stoppingToken).ConfigureAwait(false);
             }
         }

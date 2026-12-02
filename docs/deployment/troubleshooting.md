@@ -1,0 +1,19 @@
+# Troubleshoot a container deployment
+
+Load the production Compose environment as described in the Docker guide. Start with `docker compose ps -a` and bounded logs for the affected service, for example `docker compose logs --tail=80 migrate`. Keep logs inside the operating environment. Use a correlation ID when investigating MCP requests.
+
+| Symptom | Check |
+| --- | --- |
+| Docker resolves the Microsoft image tag, then reports 403 while downloading its configuration or layers | Check the regional hostname in the registry redirect against the builder's egress policy. This workspace needed HTTPS access to `centralus.data.mcr.microsoft.com`. A connected builder can also export the pinned vendor images for verified transfer. [Prefetched image procedure](prefetched-vendor-images.md) |
+| Migration job exited and neither host started | Inspect the migration job exit status. Check the target database major version, migrator login, CA trust and ledger checksum against the release. Restore and rehearse on a separate database if history differs. Editing the checksum ledger invalidates upgrade evidence. |
+| PostgreSQL reports private-key permission errors | Check secret-reader GID mapping, the files created by configure.sh, writable tmpfs and the PostgreSQL versioned data volume's ownership. Keep the key readable only by its owner or designated group. |
+| Server is live and readiness returns 503 | Verify PostgreSQL DNS, certificate hostname/CA, server-specific login, schema compatibility and repository availability. Use the verified HTTPS name in curl. On a Windows or external installation the container probes require explicit activation. |
+| Dashboard redirects repeatedly during sign-in | Check that the HTTPS origin and signin-oidc callback match the registered web redirect, the configured client secret is current, clocks agree and the encrypted ASP.NET key ring can be read. Check Entra sign-in logs using their correlation ID. |
+| API or MCP returns 401/403 | Check token issuer and resource audience, client/application role or delegated scope, enrollment of the gateway identity, gateway admission and the caller's own target-scoped bindings. Review edge logs for calls denied before they reached Server. Avoid recording raw tokens. |
+| Gateway probe succeeds and a tool still fails | Readiness checks the TLS route and upstream availability. Run authenticated initialize, tools/list, an allowed invocation and an expected-denied target with a test principal. Correlate the terminal invocation audit on Server. |
+| Gateway reports upstream unavailable | From the gateway's network, check the fixed upstream DNS name, TLS chain, certificate SAN, firewall and `/health/ready`. For an outbound tunnel confirm its last successful connection, pinned SSH host key and permitted remote listen address. |
+| Collector is healthy and a target has no samples | Inspect target lifecycle, latest discovery reason, module eligibility and SQL grants. A healthy repository does not verify access to a particular SQL Server. Check the collector's mounted credential binding, actual host/port, target version and supported module. |
+| Credentials stop working after recreation | Verify the persistent key volume, wrapping certificate and prior decryption certificates, the fingerprint key, the live/query content keys and ownership of the secret files. Restore the original material from encrypted backup. |
+| One Container Apps revision stopped serving | Check the revision's exact image digest, managed-identity ACR pull permission, Key Vault references, ingress port and startup/readiness probe logs. Use the revision traffic rollback procedure if the prior revision and upstream contract remain compatible. |
+
+[Docker guide](docker.md) · [Identity configuration](entra-authentication.md) · [Gateway diagnostics](gateway-diagnostics.md) · [Hybrid routing](hybrid-connectivity.md) · [Recovery](backup-and-recovery.md)

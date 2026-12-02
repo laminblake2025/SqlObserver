@@ -1,0 +1,122 @@
+[
+  {
+    "family": "azurelinux",
+    "version": "3.0",
+    "packages": [
+      {
+        "source": "glibc",
+        "advisories": [
+          "CVE-2026-100290",
+          "CVE-2026-115819",
+          "CVE-2026-126765"
+        ],
+        "reviewed": [
+          {
+            "nevra": "glibc-0:2.38-21.azl3.x86_64",
+            "sourceEVR": "0:2.38-21.azl3",
+            "disposition": "affected",
+            "evidence": [
+              "https://github.com/microsoft/azurelinux/blob/d8a2284b8716e63f3604b8be2d460da8d1369504/SPECS/glibc/glibc.spec"
+            ]
+          }
+        ],
+        "binaries": [
+          "glibc"
+        ]
+      },
+      {
+        "source": "zstd",
+        "advisories": [
+          "CVE-2026-124851"
+        ],
+        "reviewed": [
+          {
+            "nevra": "zstd-libs-0:1.5.5-2.azl3.x86_64",
+            "sourceEVR": "0:1.5.5-2.azl3",
+            "disposition": "affected",
+            "evidence": [
+              "https://github.com/microsoft/azurelinux/blob/d8a2284b8716e63f3604b8be2d460da8d1369504/SPECS/zstd/zstd.spec"
+            ]
+          }
+        ],
+        "binaries": [
+          "zstd-libs"
+        ]
+      },
+      {
+        "source": "gnupg2",
+        "advisories": [
+          "CVE-2026-105712"
+        ],
+        "reviewed": [
+          {
+            "nevra": "gnupg2-0:2.4.9-3.azl3.x86_64",
+            "sourceEVR": "0:2.4.9-3.azl3",
+            "disposition": "affected",
+            "evidence": [
+              "https://github.com/microsoft/azurelinux/blob/d8a2284b8716e63f3604b8be2d460da8d1369504/SPECS/gnupg2/gnupg2.spec"
+            ]
+          }
+        ],
+        "binaries": [
+          "gnupg2"
+        ]
+      }
+    ]
+  },
+  {
+    "family": "photon",
+    "version": "5.0",
+    "packages": [
+      {
+        "source": "glibc",
+        "binaries": [
+          "glibc",
+          "glibc-libs"
+        ],
+        "advisories": [
+          "CVE-2026-100290",
+          "CVE-2026-115819",
+          "CVE-2026-126765"
+        ],
+        "reviewed": [
+          {
+            "nevra": "glibc-0:2.43-7.ph5.x86_64",
+            "sourceEVR": "0:2.43-7.ph5",
+            "disposition": "affected",
+            "evidence": [
+              "https://github.com/vmware/photon/blob/f93aabfe5f758175fd28e67a9bc48398b6154fd9/SPECS/glibc/glibc.spec"
+            ]
+          },
+          {
+            "nevra": "glibc-libs-0:2.43-7.ph5.x86_64",
+            "sourceEVR": "0:2.43-7.ph5",
+            "disposition": "affected",
+            "evidence": [
+              "https://github.com/vmware/photon/blob/f93aabfe5f758175fd28e67a9bc48398b6154fd9/SPECS/glibc/glibc.spec"
+            ]
+          }
+        ]
+      },
+      {
+        "source": "zstd",
+        "binaries": [
+          "zstd-libs"
+        ],
+        "advisories": [
+          "CVE-2026-124851"
+        ],
+        "reviewed": [
+          {
+            "nevra": "zstd-libs-0:1.5.5-4.ph5.x86_64",
+            "sourceEVR": "0:1.5.5-4.ph5",
+            "disposition": "affected",
+            "evidence": [
+              "https://github.com/vmware/photon/blob/8d91f7c6dc708904079a26acdf5e94a35e6760c1/SPECS/zstd/zstd.spec"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

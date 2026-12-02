@@ -255,13 +255,15 @@ public sealed class McpProtocolHttpContractTests
         }
     }
 
-    [Fact]
-    public async Task MalformedJsonRpcGetsOneInvalidTerminalAudit()
+    [Theory]
+    [InlineData("/mcp")]
+    [InlineData("/MCP/")]
+    public async Task MalformedJsonRpcGetsOneInvalidTerminalAudit(string path)
     {
         await using WebApplication app = BuildHost();
         using HttpClient http = app.GetTestClient();
         http.DefaultRequestHeaders.Add("X-Test-Auth", "allow");
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
         {
             Content = new StringContent("{malformed", Encoding.UTF8, "application/json")
         };

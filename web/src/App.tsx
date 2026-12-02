@@ -58,6 +58,7 @@ import { queryPerformanceDefaultHref, resolveQueryWindow, type QueryWindowResult
 const ReportsPanel = lazy(() => import("./features/reports/ReportsPanel").then(module => ({ default: module.ReportsPanel })));
 import { readReportSelection, reportSelectionHref, retainReportSelectionHref } from "./features/reports/reportsWorkspaceModel.ts";
 import { TargetOnboarding } from "./features/targets/TargetOnboarding";
+const AzureMcpPanel = lazy(() => import("./features/integrations/AzureMcpPanel").then(module => ({ default: module.AzureMcpPanel })));
 const TargetPermissionScriptPanel = lazy(() => import("./features/targets/TargetPermissionScriptPanel").then(module => ({ default: module.TargetPermissionScriptPanel })));
 import "./features/targets/permissionScript.css";
 const ServersPage = lazy(() => import("./features/targets/ServersPage").then(module => ({ default: module.ServersPage })));
@@ -430,6 +431,7 @@ export function App() {
               location.hash = ruleTemplateSelectionHref(location.hash, { deploymentId });
             }}
             onBack={() => { if (readRoute(location.hash).page === "rule-templates") location.hash = "#/alerts"; }} /> : null}
+          {route.page === "servers" && myAccess?.active && myAccess.allTargetRoles.includes("SecurityAdministrator") && <AzureMcpPanel />}
           {route.page === "servers" && serverManagement?.state === "invalid" ? <section className="panel" aria-label="Server settings"><h2>Server settings</h2><p role="alert">{serverManagement.message}</p><a href={overviewHref({ ...scope, databaseId: undefined }, "servers", "")}>Return to server list</a></section> : null}
           {!catalogDenied && route.page === "servers" && serverManagement?.state === "selected" ? <TargetManagementPanel
             key={serverManagement.instanceId} instanceId={serverManagement.instanceId} scope={scope} access={myAccess}

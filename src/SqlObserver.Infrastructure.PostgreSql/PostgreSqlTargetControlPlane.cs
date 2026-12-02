@@ -23,6 +23,7 @@ public sealed class PostgreSqlTargetControlPlane : IAsyncDisposable
         TargetGrouping = new PostgreSqlObservationTargetGroupingPort(dataSource);
         CapabilityProfiles = new PostgreSqlCapabilityProfilePort(dataSource, certificateTrust);
         AdministrativeAudit = new PostgreSqlAdministrativeAuditPort(dataSource);
+        GatewayAdmission = new PostgreSqlGatewayAdmissionPort(dataSource);
         McpInvocationAudit = new PostgreSqlMcpInvocationAuditPort(dataSource);
         WorkerLeases = new PostgreSqlWorkerLeasePort(dataSource);
         HealthProjections = new PostgreSqlHealthProjectionPort(dataSource);
@@ -96,6 +97,8 @@ public sealed class PostgreSqlTargetControlPlane : IAsyncDisposable
     public IAdministrativeAuditPort AdministrativeAudit { get; }
 
     /// <summary>Append-only terminal audit for MCP calls; compose into the MCP adapter.</summary>
+    public IGatewayAdmissionPort GatewayAdmission { get; }
+
     public IMcpInvocationAuditPort McpInvocationAudit { get; }
 
     public IMcpAuditPort McpAudit => (IMcpAuditPort)McpInvocationAudit;

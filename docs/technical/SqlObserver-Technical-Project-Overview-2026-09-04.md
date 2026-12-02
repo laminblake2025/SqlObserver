@@ -518,3 +518,23 @@ Use the following checked-in records as the authoritative detail behind this han
 **Current deployed baseline:** Pull request #57; merge commit 5387e8e7233c4edf13492497f74b2da8106330a5
 
 > **Document boundary:** This snapshot contains no password, populated connection string, identity fingerprint key, certificate private material, access token, or unrestricted diagnostic content.
+
+## December 2, 2026 update — Linux containers and the Azure MCP gateway
+
+### Deployment and trust boundaries
+
+The Linux Compose stack runs Server with the compiled dashboard, Collector, PostgreSQL 18 and a one-shot migration job. The job checks the numbered migration ledger under a lock. Runtime database roles require the expected schema. Repository data, persistent encryption keys and the certificate-wrapped dashboard key ring each need a recoverable backup. Windows service hosting, integrated authentication, DPAPI and the local MCP STDIO bridge remain available.
+
+The independent Azure Container Apps gateway forwards authenticated MCP Streamable HTTP to one HTTPS Server endpoint. Server owns the read-only tool catalog, target grants and audit records. The gateway has no database credentials or route requirement to monitored SQL targets. Delegated calls use the invoking user’s identity. Application calls require the gateway’s managed identity and a separate binding for the calling application. A global SecurityAdministrator can enable remote admission, which starts disabled, and test connectivity on the Servers page.
+
+Private HTTPS can use Azure virtual networking, VPN or ExpressRoute. The outbound-only option uses an authenticated reverse SSH connection to a forwarding host. Bicep defines the Container App, managed identity, registry access and monitoring. Linux target credentials are bound to the target and endpoint. Alternate target authentication enables scheduled live activity collection only when the target supplies the required evidence. Other collectors retain their existing authentication contracts.
+
+### Qualification and release status
+
+The local Linux/amd64 Compose run started Server and Collector as UID 1654 and PostgreSQL as UID 999. The migration job applied 383 entries, applied zero on repeat, and preserved all entries after backup, restoration and database recreation. Recovery of the Server key ring restored its contents, owner, permissions and Server readiness. Anonymous MCP returned HTTP 401. The official MCP client tests covered initialization, tool discovery, invocation and an audited target-scoped denial. All 16 gateway contract tests passed.
+
+Publication remains blocked. Four Microsoft Azure Linux 3 images contain glibc 2.38-21.azl3 with unresolved CVE-2026-100290 in POSIX regex, CVE-2026-115819 in wide scanf and CVE-2026-126765 in glob. The independent upstream advisory check caught all three despite zero matches from the distribution scan. The optional Photon images also retain an affected zstd library. A replacement requires verified supplier fixes or removal of the affected components and qualification of each new image digest.
+
+Outstanding checks require a Windows service host, actual SQL Server and Kerberos or Azure SQL identities, and an authorized Azure tenant. These cover native Windows collection and sign-in, target authentication and collection, Entra token issuance, a Foundry client, private routing, telemetry export and Container Apps revision rollback. Rehearse upgrades and protected-data recovery on a copy of the operator’s installation.
+
+[Acceptance report and evidence](../deployment/container-acceptance.md) · [Docker deployment](../deployment/docker.md) · [Azure deployment](../deployment/azure-mcp.md) · [Hybrid connectivity](../deployment/hybrid-connectivity.md) · [Gateway administration](../deployment/gateway-diagnostics.md) · [Backup and recovery](../deployment/backup-and-recovery.md)

@@ -162,6 +162,10 @@ public sealed class ConfigurationAlertDestinationResolver(Func<string, string?> 
         _ = AlertNetworkPolicy.ParseAllowlist(allowlist);
         string? keyId = Read($"AlertDestinations:{configurationReference}:Signing:KeyId");
         string? keyPath = Read($"AlertDestinations:{configurationReference}:Signing:ProtectedKeyPath");
+        string? mountedPath = Read($"AlertDestinations:{configurationReference}:Signing:MountedKeyPath");
+        if (mountedPath is not null && (keyPath is not null || !OperatingSystem.IsLinux()))
+            throw new InvalidOperationException("Mounted webhook keys require Linux and a single key source.");
+        keyPath ??= mountedPath;
         if ((keyId is null) != (keyPath is null) || keyId is not null &&
             (keyId.Length is < 1 or > 64 || keyId.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-')))
             || keyPath is not null && string.IsNullOrWhiteSpace(keyPath))
@@ -171,7 +175,9 @@ public sealed class ConfigurationAlertDestinationResolver(Func<string, string?> 
         {
             if (keyPath is not null)
             {
-                key = (signingKeys ?? new DpapiWebhookSigningKeyProvider()).ReadKey(keyPath);
+                key = mountedPath is not null && OperatingSystem.IsLinux()
+                    ? MountedProtectionKey.Read(mountedPath)
+                    : (signingKeys ?? new DpapiWebhookSigningKeyProvider()).ReadKey(keyPath);
                 if (key.Length != 32) throw new InvalidOperationException("Webhook signing key is invalid.");
             }
             var configuration = new AlertWebhookConfiguration(uri, allowlist, keyId, key);

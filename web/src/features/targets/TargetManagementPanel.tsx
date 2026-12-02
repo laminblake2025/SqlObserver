@@ -8,6 +8,13 @@ import {
 } from "./targetApi";
 import type { ObservationTargetSummary, UpdateObservationTargetRequest } from "./targetTypes";
 
+const authenticationLabels: Record<ObservationTargetSummary["authenticationMode"], string> = {
+  windows_integrated_service_identity: "Integrated service identity",
+  sql_password: "SQL Server login",
+  entra_managed_identity: "Microsoft Entra managed identity",
+  entra_workload_identity: "Microsoft Entra workload identity",
+};
+
 interface Props {
   readonly instanceId: string;
   readonly scope: OverviewScope;
@@ -169,6 +176,7 @@ function ServerSettings({ instanceId, scope, access, onChanged, onClose }: Props
     {target !== undefined && draft !== undefined ? <>
       <dl className="target-management-summary">
         <div><dt>Server ID</dt><dd>{target.instanceId}</dd></div>
+        <div><dt>Collector authentication</dt><dd>{authenticationLabels[target.authenticationMode]}</dd></div>
         <div><dt>Stable key</dt><dd>{target.instanceKey}</dd></div>
         <div><dt>Configuration revision</dt><dd>{target.configurationRevision}</dd></div>
         <div><dt>Lifecycle</dt><dd>{target.lifecycle.replaceAll("_", " ")}</dd></div>

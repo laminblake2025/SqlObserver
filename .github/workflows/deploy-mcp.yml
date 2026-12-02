@@ -1,0 +1,64 @@
+name: Deploy MCP revision
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: Approved gateway image digest already present in ACR (sha256 followed by 64 hex digits)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-mcp-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    environment: azure-mcp-production
+    runs-on: ${{ vars.MCP_DEPLOY_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      PARAMETERS: ${{ vars.MCP_BICEP_PARAMETERS_JSON }}
+      DIGEST: ${{ inputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate deployment inputs
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test -n "$RESOURCE_GROUP"
+          jq -e 'type == "object" and has("parameters")' <<< "$PARAMETERS" >/dev/null
+          umask 077
+          printf '%s' "$PARAMETERS" > "$RUNNER_TEMP/mcp.parameters.json"
+      - uses: azure/login@eec3c95657c1536435858eda1f3ff5437fee8474 # v2.3.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy immutable revision and smoke test ingress
+        run: |
+          outputs=$(az deployment group create --resource-group "$RESOURCE_GROUP" \
+            --template-file infra/azure/main.bicep --name "mcp-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --parameters "@$RUNNER_TEMP/mcp.parameters.json" "imageDigest=$DIGEST" "provisionGateway=true" \
+            --query properties.outputs --only-show-errors -o json)
+          fqdn=$(jq -er '.gatewayFqdn.value' <<< "$outputs")
+          app=$(jq -er '.gatewayName.value' <<< "$outputs")
+          revision=$(az containerapp show -g "$RESOURCE_GROUP" -n "$app" --query properties.latestRevisionName -o tsv)
+          test -n "$revision"
+          # Health at the stable FQDN can still be served by an older revision during rollout.
+          for attempt in {1..30}; do
+            details=$(az containerapp revision show -g "$RESOURCE_GROUP" -n "$app" --revision "$revision" -o json)
+            jq -e --arg digest "$DIGEST" '.properties.template.containers | any(.image | endswith("@" + $digest))' <<< "$details" >/dev/null
+            if jq -e '.properties.healthState == "Healthy"' <<< "$details" >/dev/null; then break; fi
+            if [[ "$attempt" == 30 ]]; then exit 1; fi
+            sleep 10
+          done
+          curl --silent --show-error --fail --retry 12 --retry-delay 5 --retry-all-errors --max-time 10 "https://$fqdn/health/ready"

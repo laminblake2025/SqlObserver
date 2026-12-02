@@ -9,7 +9,8 @@ public static class ServiceStatusEndpoints
 {
     public static IEndpointRouteBuilder MapSqlObserverServiceStatusEndpoints(
         this IEndpointRouteBuilder endpoints,
-        bool includeRootDescriptor = true)
+        bool includeRootDescriptor = true,
+        bool enableContainerProbes = false)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
@@ -26,6 +27,18 @@ public static class ServiceStatusEndpoints
         endpoints.MapGet(
             "/health",
             static () => Results.Ok(new HealthDescriptor("alive")));
+        if (enableContainerProbes)
+        {
+            endpoints.MapGet("/health/live", static () => Results.NoContent()).AllowAnonymous();
+            endpoints.MapGet("/health/ready", static async (HttpContext context, IRepositoryReadinessMonitor monitor) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                RepositoryReadinessObservation observation = await monitor.CheckAsync(
+                    new RepositoryCallTimeout(TimeSpan.FromSeconds(3)), context.RequestAborted).ConfigureAwait(false);
+                return Results.StatusCode(observation.IsReady ? StatusCodes.Status204NoContent : StatusCodes.Status503ServiceUnavailable);
+            }).AllowAnonymous().RequireRateLimiting("container-readiness");
+        }
+
         endpoints.MapGet(
             "/ready",
             static async (HttpContext context, IRepositoryReadinessMonitor monitor) =>

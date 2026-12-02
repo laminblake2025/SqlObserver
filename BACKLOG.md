@@ -221,3 +221,9 @@ Each implementation milestone must inspect preceding ADRs, state scope/assumptio
 ## M9 operational health
 
 Implemented locally; certification pending. Backups, SQL Agent failure history, TempDB, and Availability Group health are bounded and read-only. Live SQL Server edition/AG and PostgreSQL integration certification remain environment-dependent.
+
+## Container and Azure MCP release qualification
+
+Publication is on hold for all four default Linux/amd64 images. Obtain a signed Azure Linux 3 glibc update addressing CVE-2026-100290, CVE-2026-115819 and CVE-2026-126765. Review the vendor patch set, rebuild the four images, verify native inventory and SBOM coverage, and rerun Compose and upstream qualification before promotion. The optional Photon profile also requires a reviewed zstd update or removal. [Runtime qualification and evidence](docs/deployment/container-acceptance.md#azure-linux-runtime-remediation)
+
+Track Linux image startup and persistence, Windows service regression, live tenant OIDC and managed identity, SQL-target identity coverage, hybrid network recovery and Container Apps revision rollback individually. Promote a topology after its own environment passes the deployment, authorization and recovery gates. [Implementation tracker and acceptance evidence](docs/deployment/container-acceptance.md)

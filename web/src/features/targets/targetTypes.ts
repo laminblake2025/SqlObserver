@@ -21,7 +21,7 @@ export interface ObservationTargetSummary {
   readonly namedInstance?: string;
   readonly tcpPort?: number;
   readonly certificateHostName?: string;
-  readonly authenticationMode: "windows_integrated_service_identity";
+  readonly authenticationMode: "windows_integrated_service_identity" | "sql_password" | "entra_managed_identity" | "entra_workload_identity";
   readonly encryptionMode: "mandatory_validated" | "mandatory_trust_server_certificate";
   readonly lifecycle: TargetLifecycle;
   readonly capabilityStatus: CapabilityStatus;

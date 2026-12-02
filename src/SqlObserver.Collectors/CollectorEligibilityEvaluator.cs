@@ -91,6 +91,12 @@ public static class CollectorEligibilityEvaluator
             return CollectorEligibilityStatus.EditionUnsupported;
         }
 
+        // A changed collector-side identity invalidates cached Windows authentication
+        // evidence even when the repository target revision has not changed.
+        if (work.ConnectionPolicy.AuthenticationMode != SqlServerAuthenticationMode.WindowsIntegrated &&
+            manifest.RequiredCapabilities.Any(required => required.Value == "authentication.windows-integrated"))
+            return CollectorEligibilityStatus.CapabilityMissing;
+
         var capabilities = profile.Capabilities.ToDictionary(
             static evidence => evidence.CapabilityId.Value,
             StringComparer.Ordinal);

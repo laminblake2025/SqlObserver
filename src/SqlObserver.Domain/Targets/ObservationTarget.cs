@@ -181,6 +181,9 @@ public sealed class SqlServerEndpoint
 public enum SqlServerAuthenticationMode
 {
     WindowsIntegrated = 1,
+    SqlPassword = 2,
+    EntraManagedIdentity = 3,
+    EntraWorkloadIdentity = 4,
 }
 
 public enum SqlServerTransportSecurity
@@ -210,7 +213,7 @@ public sealed record SqlServerConnectTimeout
 }
 
 /// <summary>
-/// A Windows-integrated, encrypted target connection policy. Certificate validation is the default;
+/// An encrypted target connection policy with an optional operator-pinned identity. Certificate validation is the default;
 /// an administrator may explicitly trust the certificate for a configured target. It has no
 /// password, secret reference, arbitrary driver option, or connection-string surface.
 /// </summary>
@@ -220,14 +223,14 @@ public sealed class SqlServerConnectionPolicy
         SqlServerEndpoint endpoint,
         SqlServerConnectTimeout connectTimeout,
         SqlServerCertificateHostName? certificateHostName = null,
-        bool trustServerCertificate = false)
+        bool trustServerCertificate = false, SqlServerAuthenticationProfile? profile = null)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentNullException.ThrowIfNull(connectTimeout);
         Endpoint = endpoint;
         ConnectTimeout = connectTimeout;
         CertificateHostName = certificateHostName;
-        AuthenticationMode = SqlServerAuthenticationMode.WindowsIntegrated;
+        Profile = profile;
         TransportSecurity = trustServerCertificate ? SqlServerTransportSecurity.EncryptAndTrustServerCertificate : SqlServerTransportSecurity.EncryptAndValidateCertificate;
     }
 
@@ -237,7 +240,9 @@ public sealed class SqlServerConnectionPolicy
 
     public SqlServerCertificateHostName? CertificateHostName { get; }
 
-    public SqlServerAuthenticationMode AuthenticationMode { get; }
+    public SqlServerAuthenticationProfile? Profile { get; }
+
+    public SqlServerAuthenticationMode AuthenticationMode => Profile?.Mode ?? SqlServerAuthenticationMode.WindowsIntegrated;
 
     public SqlServerTransportSecurity TransportSecurity { get; }
 

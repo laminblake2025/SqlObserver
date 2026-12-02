@@ -12,8 +12,16 @@ public sealed class LiveActivityProtector : ILiveActivityProtector, IDisposable
     private readonly byte[]? key;
     private readonly string keyId = "unavailable";
 
-    public LiveActivityProtector(string? protectedKeyPath)
+    public LiveActivityProtector(string? protectedKeyPath, string? mountedKeyPath = null)
     {
+        if (!string.IsNullOrWhiteSpace(mountedKeyPath))
+        {
+            if (protectedKeyPath is not null || !OperatingSystem.IsLinux())
+                throw new InvalidOperationException("Mounted payload keys require Linux and a single key source.");
+            key = MountedProtectionKey.Read(mountedKeyPath);
+            keyId = Convert.ToHexString(SHA256.HashData(key))[..32];
+            return;
+        }
         if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(protectedKeyPath)) return;
         try
         {

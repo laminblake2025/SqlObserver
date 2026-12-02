@@ -242,7 +242,9 @@ public sealed class CapabilityDiscoveryService : ICapabilityDiscoveryService
         if (!((profile.CollectorManifestVersion == CapabilityConnectionManifestVersion && profile.OutputSchemaVersion == CapabilityConnectionOutputSchemaVersion) ||
               (profile.CollectorManifestVersion == 2 && profile.OutputSchemaVersion == 2) ||
               (profile.CollectorManifestVersion == 3 && profile.OutputSchemaVersion == 3) ||
-              (profile.CollectorManifestVersion == 4 && profile.OutputSchemaVersion == 4)))
+              (profile.CollectorManifestVersion == 4 && profile.OutputSchemaVersion == 4) ||
+              (profile.CollectorManifestVersion == BoundLoginDiscovery.Version && profile.OutputSchemaVersion == BoundLoginDiscovery.Version &&
+               target.ConnectionPolicy.Profile is not null)))
         {
             throw new InvalidDataException("Capability discovery returned an unsupported contract version.");
         }
@@ -265,6 +267,27 @@ public sealed class CapabilityDiscoveryService : ICapabilityDiscoveryService
             return;
         }
 
+        if (target.ConnectionPolicy.Profile is not null)
+        {
+            target.ConnectionPolicy.Profile.ValidateConnection(target.ConnectionPolicy);
+            if (target.ConnectionPolicy.Profile.TargetId != target.TargetId.Value ||
+                profile.OutputSchemaVersion != BoundLoginDiscovery.Version || target.ConnectionPolicy.TrustServerCertificate ||
+                profile.EvidenceBytes is <= 0 or > CapabilityConnectionMaximumResponseBytes ||
+                profile.Capabilities.Count != 1 || profile.Capabilities[0].CapabilityId.Value != BoundLoginDiscovery.Capability ||
+                profile.Permissions.Count != 1 || profile.Permissions[0].PermissionId.Value != BoundLoginDiscovery.Permission(profile.ServerIdentity.Version.Major) ||
+                profile.Permissions[0].Scope != PermissionEvidenceScope.Server ||
+                profile.Permissions[0].Outcome is not (PermissionEvidenceOutcome.Granted or PermissionEvidenceOutcome.Denied))
+                throw new InvalidDataException("Alternate target discovery returned an invalid evidence contract.");
+            var disposition = BoundLoginDiscovery.Classify(target.ConnectionPolicy.AuthenticationMode, profile.ServerIdentity,
+                profile.AuthenticationScheme, profile.TransportEncrypted, profile.IsSysAdmin,
+                profile.Permissions[0].Outcome == PermissionEvidenceOutcome.Granted);
+            if (disposition != (profile.Outcome, profile.Reason))
+                throw new InvalidDataException("Alternate target login evidence conflicts with the configured identity.");
+            bool available = disposition.Outcome == CapabilityDiscoveryOutcome.Supported;
+            ValidateCapability(profile.Capabilities[0], available ? CapabilityAvailability.Available : CapabilityAvailability.Unavailable,
+                available ? CapabilityEvidenceReason.Verified : CapabilityEvidenceReason.ProbeUnavailable);
+            return;
+        }
         ValidateConnectedDisposition(profile);
         ValidateConnectedCapabilities(profile, target.ConnectionPolicy.TrustServerCertificate);
         ValidateConnectedPermissions(profile);

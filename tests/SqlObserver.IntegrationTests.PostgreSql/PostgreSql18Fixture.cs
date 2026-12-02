@@ -1,5 +1,6 @@
 using Npgsql;
 using System.Security.Cryptography;
+using SqlObserver.Application.Ports;
 using Testcontainers.PostgreSql;
 
 namespace SqlObserver.IntegrationTests.PostgreSql;
@@ -13,6 +14,9 @@ public sealed class PostgreSql18CollectionDefinition : ICollectionFixture<Postgr
 public sealed class PostgreSql18Fixture : IAsyncLifetime
 {
     public const string Image = "postgres:18.4-bookworm@sha256:7e6103cf85f88f7a0eddb3ec0b1ba8940eba098ed118ade25a729ca9daee5568";
+
+    // A fresh schema replays hundreds of scripts before the behavior under test begins.
+    internal static RepositoryCallTimeout SchemaSetupTimeout { get; } = new(TimeSpan.FromMinutes(3));
 
     private readonly PostgreSqlContainer? _container;
     private readonly string _adminConnectionString;

@@ -50,12 +50,12 @@ public sealed class ConfiguredAlertAssignmentEligibility : IAlertAssignmentEligi
         entries = validated;
     }
 
-    public static ConfiguredAlertAssignmentEligibility Create(IConfiguration configuration)
+    public static ConfiguredAlertAssignmentEligibility Create(IConfiguration configuration, IReadOnlyList<string>? providerDisabledActors = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         return new ConfiguredAlertAssignmentEligibility(
             configuration.GetSection("AlertAssignment:Assignees").Get<AlertAssignmentAssigneeOptions[]>() ?? [],
-            configuration.GetSection("SqlObserver:Authorization:DisabledActorSids").Get<string[]>() ?? []);
+            providerDisabledActors ?? configuration.GetSection("SqlObserver:Authorization:DisabledActorSids").Get<string[]>() ?? []);
     }
 
     public IReadOnlyList<AlertAssignmentCandidate> ListEligible(MonitoredInstanceId targetId)

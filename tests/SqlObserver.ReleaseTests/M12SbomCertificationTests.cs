@@ -125,7 +125,7 @@ public sealed class M12SbomCertificationTests
     private static void RejectSensitivePackageIdentity(string value)
     {
         if (!Regex.IsMatch(value, "(?i)(password|credential|private[\\s._-]*key|authorization|connection[\\s._-]*string|api[\\s._-]*key|access[\\s._-]*token|refresh[\\s._-]*token|client[\\s._-]*secret|secret|bearer|cookie|token)")) return;
-        string[] approved = ["Microsoft.Extensions.Configuration.UserSecrets", "Microsoft.IdentityModel.JsonWebTokens", "Microsoft.IdentityModel.Tokens", "System.IdentityModel.Tokens.Jwt"];
+        string[] approved = ["Microsoft.AspNetCore.Authentication.JwtBearer", "Microsoft.Extensions.Configuration.UserSecrets", "Microsoft.IdentityModel.JsonWebTokens", "Microsoft.IdentityModel.Tokens", "System.IdentityModel.Tokens.Jwt"];
         if (!approved.Contains(value, StringComparer.OrdinalIgnoreCase)) throw new InvalidDataException("SBOM component identity contains sensitive data");
     }
 

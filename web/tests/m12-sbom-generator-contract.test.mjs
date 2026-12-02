@@ -17,6 +17,8 @@ test("SBOM purls and JSON bytes are canonical and deterministic", () => {
 });
 
 test("unsafe purl data is rejected", () => {
+  assert.equal(canonicalPurl("nuget", "Microsoft.AspNetCore.Authentication.JwtBearer", "10.0.15"), "pkg:nuget/microsoft.aspnetcore.authentication.jwtbearer@10.0.15");
+  assert.throws(() => canonicalPurl("nuget", "Microsoft.AspNetCore.Authentication.JwtBearer.PrivateKey", "10.0.15"), /unsafe/);
   assert.throws(() => canonicalPurl("npm", "../secret", "1.0.0"), /unsafe/);
   assert.throws(() => canonicalPurl("npm", "host:password", "1.0.0"), /unsafe/);
   for (const name of ["Acme.Password", "Acme.Credential", "Acme.PrivateKey", "Acme.Authorization", "Acme.ConnectionString", "Acme.Secret", "Acme.ApiKey"]) assert.throws(() => canonicalPurl("nuget", name, "1.0.0"), /unsafe/);

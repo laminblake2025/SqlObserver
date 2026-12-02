@@ -54,7 +54,8 @@ public static class CollectorServiceRegistration
             repositoryConfiguration,
             "SqlObserver.Collector",
             _.GetRequiredService<IdentityFingerprintKey>(), new SqlServerCertificateTrustOverrides(
-                configuration.GetSection(SqlServerCertificateTrustOverrides.ConfigurationSection).Get<SqlServerCertificateTrustOverride[]>() ?? [])));
+                configuration.GetSection(SqlServerCertificateTrustOverrides.ConfigurationSection).Get<SqlServerCertificateTrustOverride[]>() ?? [],
+                configuration.GetSection(SqlServerAuthenticationProfile.ConfigurationSection).Get<SqlServerAuthenticationProfile[]>() ?? [])));
         if (configureTracing is null && configureMetrics is null)
         {
             services.AddSqlObserverObservability(configuration, ObservabilityContract.CollectorServiceName, environment);
@@ -129,7 +130,7 @@ public static class CollectorServiceRegistration
         services.AddSingleton<ICapabilityDiscoveryService, CapabilityDiscoveryService>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IQuerySensitiveContentProtector>(_ =>
-            new QuerySensitiveContentProtector(configuration["SqlObserver:QueryContent:ProtectedKeyPath"]));
+            new QuerySensitiveContentProtector(configuration["SqlObserver:QueryContent:ProtectedKeyPath"], configuration["SqlObserver:QueryContent:MountedKeyPath"]));
         services.AddSingleton(static _ => new WorkerExecutionId(Guid.NewGuid()));
         services.AddSingleton(static _ => SqlServerCollectorAssetCatalog.LoadWithSqlServer2016Support());
         services.AddSingleton(static provider => new SqlServerCoreEngineCollector(
@@ -242,9 +243,11 @@ public static class CollectorServiceRegistration
                 new RepositoryCallTimeout(TimeSpan.FromSeconds(5))),
             provider.GetRequiredService<IDeadlockActivitySnapshotTrigger>(),
             provider.GetRequiredService<QueryPerformanceProtectedContentCommitter>()));
+        if (!string.IsNullOrWhiteSpace(configuration["SqlObserver:Collector:HealthFile"]))
+            services.AddHostedService<CollectorHealthWorker>();
         services.AddHostedService<CapabilityDiscoveryWorker>();
         services.AddSingleton<ILiveActivityRepository>(s => s.GetRequiredService<PostgreSqlCollectorDataPlane>().LiveActivity);
-        services.AddSingleton<ILiveActivityProtector>(_ => new LiveActivityProtector(configuration["SqlObserver:LiveActivity:ProtectedKeyPath"]));
+        services.AddSingleton<ILiveActivityProtector>(_ => new LiveActivityProtector(configuration["SqlObserver:LiveActivity:ProtectedKeyPath"], configuration["SqlObserver:LiveActivity:MountedKeyPath"]));
         services.AddSingleton<ILiveActivityCollector, SqlServerLiveActivityCollector>();
         services.AddHostedService<LiveActivityWorker>();
         services.AddHostedService<CollectionWorker>();
