@@ -11,7 +11,7 @@ $ErrorActionPreference='Stop'
 $ProducerId='m12-supply-chain-harness'; $ArtifactKind='supply-chain-evidence'
 $MaximumOutput=65536; $MaximumError=8192; $MaximumMilliseconds=300000; $MaximumJsonBytes=4194304; $MaximumTrustedToolBytes=134217728
 $ApprovedMatrixSha256='8b87625c2a56ea07b1dfe826201557e54891341803a75f2a77d2296509f07aac'
-$ApprovedAssetManifestSha256='358710c765e8c5e69bbde0354dd1c8c71d54c8b3006c0842d81e22abc419a039'
+$ApprovedAssetManifestSha256='7b4b9e6b8c64d904f0e5c2b5e8361cd40614296c6aca7dbeee1c080533e493f5'
 $ApprovedLicenseAssetManifestSha256='b36b8030cbb034b69e5c114abb7012a647eb92b737f5c7ce26726278e364d462'
 $ApprovedVulnerabilityAssetManifestSha256='c875393f3eba7b68d1f04c40c8537df20efba919acf9c87225ef362d786de2c7'
 $ApprovedProvenanceAssetManifestSha256='4202952515d9c5be6ad6dfdaf5c1ee01f94912ee9affe44da6289b92f4884e6a'

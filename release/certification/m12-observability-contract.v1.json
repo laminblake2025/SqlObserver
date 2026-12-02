@@ -30,7 +30,7 @@
     "src/SqlObserver.Observability/SqlObserver.Observability.csproj": "60576c36aab91800264f4e35c58943fded212a53c029a90171a87e897f0828c5",
     "src/SqlObserver.Observability/ObservabilityContracts.cs": "da11cbab796e0586047f6572d9c2b0524d90020254eb5f43bca8b37eeac09ede",
     "src/SqlObserver.Observability/packages.lock.json": "9921a06f61fbd419a030273ecc8a58e96cffaf02bcf95e1c07088e62098b2468",
-    "src/SqlObserver.Server/Program.cs": "2ae1132a787f65ddfe0fbb1943847037b904cc82eba07e9b610c90cb3a9bc315",
+    "src/SqlObserver.Server/Program.cs": "89ca2692fbd9ea87d1887a13657f2b1140267a6f7171aa9626029dd3be0eb508",
     "src/SqlObserver.Server/ServerServiceRegistration.cs": "6486f74a42216f3e8686019afe3a74f3cf991a8af8be9c125c955590560e1939",
     "src/SqlObserver.Server/SqlObserver.Server.csproj": "3adcf7b167b8d98e8095116589994906872a3a591ccfd5c08a8a9c9c7ce3a279",
     "src/SqlObserver.Server/packages.lock.json": "b775c13fb6e2ec394170ee0eacb94d9b82ac75c0d686dcff21894f6efba183d9",
